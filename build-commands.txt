@@ -1,0 +1,35 @@
+sudo apt install clang-21 cmake ninja-build ccache curl patch qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-svg-dev libkddockwidgets-qt6-dev libplutovg-dev libplutosvg-dev libshaderc-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev extra-cmake-modules libwayland-dev libegl-dev libdbus-1-dev libfontconfig-dev libusb-1.0-0-dev libcurl4-openssl-dev libpcap-dev
+cd ~/Desktop/pcsx2
+export DEPS="$PWD/deps"
+mkdir -p deps-build && cd deps-build
+curl -L -O https://github.com/ianlancetaylor/libbacktrace/archive/ad106d5fdd5d960bd33fae1c48a351af567fd075/libbacktrace-ad106d5fdd5d960bd33fae1c48a351af567fd075.tar.gz
+curl -L -O https://downloads.sourceforge.net/project/libpng/libpng16/1.6.58/libpng-1.6.58.tar.xz
+curl -L -O https://download.sourceforge.net/libpng-apng/libpng-1.6.58-apng.patch.gz
+curl -L -O https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz
+curl -L -O https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz
+curl -L -O https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+curl -L -O https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+curl -L -O https://libsdl.org/release/SDL3-3.4.18.tar.gz
+curl -L -O https://github.com/biojppm/rapidyaml/releases/download/v0.12.1/rapidyaml-0.12.1-src.tgz
+rm -rf libbacktrace-ad106d5fdd5d960bd33fae1c48a351af567fd075 && tar xf libbacktrace-ad106d5fdd5d960bd33fae1c48a351af567fd075.tar.gz
+(cd libbacktrace-ad106d5fdd5d960bd33fae1c48a351af567fd075 && ./configure --prefix="$DEPS" --with-pic && make && make install)
+rm -rf libpng-1.6.58 && tar xf libpng-1.6.58.tar.xz && gzip -kd -f libpng-1.6.58-apng.patch.gz
+(cd libpng-1.6.58 && patch -p1 < ../libpng-1.6.58-apng.patch && cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" -DCMAKE_INSTALL_PREFIX="$DEPS" -DBUILD_SHARED_LIBS=ON -DPNG_TESTS=OFF -DPNG_STATIC=OFF -DPNG_SHARED=ON -DPNG_TOOLS=OFF -B build -G Ninja && cmake --build build --parallel && ninja -C build install)
+rm -rf libjpeg-turbo-3.2.0 && tar xf libjpeg-turbo-3.2.0.tar.gz
+(cd libjpeg-turbo-3.2.0 && cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" -DCMAKE_INSTALL_PREFIX="$DEPS" -DENABLE_STATIC=OFF -DENABLE_SHARED=ON -DCMAKE_INSTALL_DEFAULT_LIBDIR=lib -DCMAKE_POSITION_INDEPENDENT_CODE=1 -B build -G Ninja && cmake --build build --parallel && ninja -C build install)
+rm -rf lz4-1.10.0 && tar xf lz4-1.10.0.tar.gz
+(cd lz4-1.10.0 && cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" -DCMAKE_INSTALL_PREFIX="$DEPS" -DBUILD_SHARED_LIBS=ON -DLZ4_BUILD_CLI=OFF -DLZ4_BUILD_LEGACY_LZ4C=OFF -B build-dir -G Ninja build/cmake && cmake --build build-dir --parallel && ninja -C build-dir install)
+rm -rf zstd-1.5.7 && tar xf zstd-1.5.7.tar.gz
+(cd zstd-1.5.7 && cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" -DCMAKE_INSTALL_PREFIX="$DEPS" -DBUILD_SHARED_LIBS=ON -DZSTD_BUILD_SHARED=ON -DZSTD_BUILD_STATIC=OFF -DZSTD_BUILD_PROGRAMS=OFF -B build -G Ninja build/cmake && cmake --build build --parallel && ninja -C build install)
+rm -rf libwebp-1.6.0 && tar xf libwebp-1.6.0.tar.gz
+(cd libwebp-1.6.0 && cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" -DCMAKE_INSTALL_PREFIX="$DEPS" -B build -G Ninja -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF -DBUILD_SHARED_LIBS=ON && cmake --build build --parallel && ninja -C build install)
+rm -rf SDL3-3.4.18 && tar xf SDL3-3.4.18.tar.gz
+(cd SDL3-3.4.18 && cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" -DCMAKE_INSTALL_PREFIX="$DEPS" -DBUILD_SHARED_LIBS=ON -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_VIDEO=OFF -DSDL_POWER=OFF -DSDL_SENSOR=OFF -DSDL_DIALOG=OFF -DSDL_TRAY=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_UNIX_CONSOLE_BUILD=ON -G Ninja && cmake --build build --parallel && ninja -C build install)
+rm -rf rapidyaml-0.12.1-src && tar xf rapidyaml-0.12.1-src.tgz
+(cd rapidyaml-0.12.1-src && cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" -DCMAKE_INSTALL_PREFIX="$DEPS" -DBUILD_SHARED_LIBS=ON -B build -G Ninja && cmake --build build --parallel && ninja -C build install)
+cd ..
+ln -sf /usr/lib/x86_64-linux-gnu/libshaderc.so.1 deps/lib/libshaderc_shared.so.1
+ln -sf libshaderc_shared.so.1 deps/lib/libshaderc_shared.so
+cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/clang-21 -DCMAKE_CXX_COMPILER=/usr/bin/clang++-21 -DCMAKE_PREFIX_PATH="$PWD/deps" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+ninja -C build
+build/bin/pcsx2-qt
