@@ -421,7 +421,7 @@ typedef struct USBPortOps
      * This gets called when a device downstream from the device attached to
      * the port (iow attached through a hub) gets detached.
      */
-	//void (*child_detach)(USBPort *port, USBDevice *child);
+	void (*child_detach)(USBPort* port, USBDevice* child);
 	void (*wakeup)(USBPort* port);
 	/*
      * Note that port->dev will be different then the device from which

@@ -1284,7 +1284,7 @@ struct Pcsx2Config
 	// ------------------------------------------------------------------------
 	struct USBOptions
 	{
-		static constexpr u32 NUM_PORTS = 2;
+		static constexpr u32 NUM_PORTS = 10; // two ports of the console, then four for a hub in each of them
 
 		struct Port
 		{

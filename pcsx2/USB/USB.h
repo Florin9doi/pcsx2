@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,13 +20,33 @@ namespace USB
 {
 	enum : u32
 	{
-		NUM_PORTS = 2,
+		NUM_ROOT_PORTS = 2, // of the console
+		NUM_HUB_PORTS = 4,
+		NUM_PORTS = NUM_ROOT_PORTS + NUM_ROOT_PORTS * NUM_HUB_PORTS,
 	};
+
+	/// The ports in the order to show them, each hub port after the port of its hub.
+	inline constexpr std::array<u32, NUM_PORTS> PORT_DISPLAY_ORDER = {{0, 2, 3, 4, 5, 1, 6, 7, 8, 9}};
+
+	/// Ports from NUM_ROOT_PORTS on belong to the hub in the parent port, and only exist while there is one.
+	constexpr bool IsHubPort(u32 port) { return port >= NUM_ROOT_PORTS; }
+	constexpr u32 GetHubParentPort(u32 port) { return (port - NUM_ROOT_PORTS) / NUM_HUB_PORTS; }
+	constexpr u32 GetHubPortIndex(u32 port) { return (port - NUM_ROOT_PORTS) % NUM_HUB_PORTS; }
+
+	/// Returns the port number to show, "1", or "1-2" for the second port of the hub in port 1.
+	std::string GetPortName(u32 port);
+
+	/// Returns true if the port exists with these settings.
+	bool IsPortAvailable(const SettingsInterface& si, u32 port);
+
+	/// Returns true if the running configuration has an input or other device in this port, hubs don't count.
+	bool HasConfiguredDevice(u32 port);
 
 	s32 DeviceTypeNameToIndex(const std::string_view device);
 	const char* DeviceTypeIndexToName(s32 device);
 
-	std::vector<std::pair<const char*, const char*>> GetDeviceTypes();
+	/// Returns the devices which can be connected to a port.
+	std::vector<std::pair<const char*, const char*>> GetDeviceTypes(u32 port);
 	const char* GetDeviceName(const std::string_view device);
 	const char* GetDeviceIconName(u32 port);
 	const char* GetDeviceSubtypeName(const std::string_view device, u32 subtype);

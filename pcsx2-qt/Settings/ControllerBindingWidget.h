@@ -267,6 +267,10 @@ public:
 	__fi const std::string& getDeviceType() const { return m_device_type; }
 	__fi u32 getPortNumber() const { return m_port_number; }
 
+Q_SIGNALS:
+	/// A hub was connected or removed, so the list of ports has changed.
+	void hubChanged(u32 port);
+
 private Q_SLOTS:
 	void onTypeChanged();
 	void onSubTypeChanged(int new_index);

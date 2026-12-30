@@ -1624,10 +1624,15 @@ static void ohci_async_cancel_device(OHCIState* ohci, USBDevice* dev)
 	}
 }
 
+static void ohci_child_detach(USBPort* port1, USBDevice* child)
+{
+	ohci_async_cancel_device((OHCIState*)port1->opaque, child);
+}
+
 static USBPortOps ohci_port_ops = {
 	/*.attach =*/ohci_attach,
 	/*.detach =*/ohci_detach,
-	//.child_detach = ohci_child_detach,
+	/*.child_detach =*/ohci_child_detach,
 	/*.wakeup =*/ohci_wakeup,
 	/*.complete =*/ohci_async_complete_packet,
 };

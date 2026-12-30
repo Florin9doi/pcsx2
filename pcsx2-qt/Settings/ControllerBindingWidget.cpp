@@ -1028,7 +1028,7 @@ USBDeviceWidget::USBDeviceWidget(QWidget* parent, ControllerSettingsWindow* dial
 	, m_port_number(port)
 {
 	m_ui.setupUi(this);
-	m_ui.groupBox->setTitle(tr("USB Port %1").arg(port + 1));
+	m_ui.groupBox->setTitle(tr("USB Port %1").arg(QString::fromStdString(USB::GetPortName(port))));
 
 	populateDeviceTypes();
 	populatePages();
@@ -1071,7 +1071,8 @@ QIcon USBDeviceWidget::getIcon() const
 		{"TrainController", "train-line"}, // Train Controller
 		{"python2io", "keyboardmania-line"}, // Python 2 IO Board
 		{"modem", "global-line"}, // Modem
-		{"linkcable", "usb-fill"} // Link Cable
+		{"linkcable", "usb-fill"}, // Link Cable
+		{"Hub", "usb-hub"} // USB Hub
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)
@@ -1085,7 +1086,7 @@ QIcon USBDeviceWidget::getIcon() const
 
 void USBDeviceWidget::populateDeviceTypes()
 {
-	for (const auto& [name, display_name] : USB::GetDeviceTypes())
+	for (const auto& [name, display_name] : USB::GetDeviceTypes(m_port_number))
 		m_ui.deviceType->addItem(qApp->translate("USB", display_name), QString::fromUtf8(name));
 }
 
@@ -1143,8 +1144,12 @@ void USBDeviceWidget::populatePages()
 
 void USBDeviceWidget::onTypeChanged()
 {
+	const bool was_hub = (m_device_type == "Hub");
 	populatePages();
 	m_dialog->updateListDescription(m_port_number, this);
+
+	if (was_hub != (m_device_type == "Hub"))
+		emit hubChanged(m_port_number);
 }
 
 void USBDeviceWidget::onSubTypeChanged(int new_index)

@@ -1721,7 +1721,10 @@ void InputManager::ReloadBindings(SettingsInterface& si, SettingsInterface& bind
 	s_pointer_pos = {};
 
 	for (u32 port = 0; port < USB::NUM_PORTS; port++)
-		AddUSBBindings(binding_si, port, is_binding_profile);
+	{
+		if (USB::IsPortAvailable(binding_si, port))
+			AddUSBBindings(binding_si, port, is_binding_profile);
+	}
 	AddFireWireBindings(binding_si, is_binding_profile);
 
 	UpdateHostMouseMode();

@@ -7,6 +7,7 @@
 #include "usb-pad/usb-gametrak.h"
 #include "usb-pad/usb-realplay.h"
 #include "usb-hid/usb-hid.h"
+#include "usb-hub/usb-hub.h"
 #include "usb-link/usb-link.h"
 #include "usb-mic/usb-headset.h"
 #include "usb-mic/usb-mic.h"
@@ -114,6 +115,7 @@ void RegisterDevice::Register()
 	inst.Add(DEVTYPE_PERFECT_POOL_CAMERA, new usb_perfect_pool_camera::PerfectPoolCameraDevice());
 	inst.Add(DEVTYPE_MODEM, new usb_modem::ModemDevice());
 	inst.Add(DEVTYPE_LINK_CABLE, new usb_link::LinkCableDevice());
+	inst.Add(DEVTYPE_HUB, new usb_hub::HubDevice());
 }
 
 void RegisterDevice::Unregister()

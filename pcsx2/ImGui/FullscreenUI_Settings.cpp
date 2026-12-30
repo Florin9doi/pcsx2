@@ -5615,22 +5615,26 @@ void FullscreenUI::DrawControllerSettingsPage()
 		ImGui::PopID();
 	}
 
-	for (u32 port = 0; port < USB::NUM_PORTS; port++)
+	for (const u32 port : USB::PORT_DISPLAY_ORDER)
 	{
+		if (!USB::IsPortAvailable(*bsi, port))
+			continue;
+
+		const std::string port_name(USB::GetPortName(port));
 		ImGui::PushID(port);
-		MenuHeading(TinyString::from_format(fmt::runtime(FSUI_ICONSTR(ICON_FA_PLUG, "USB Port {}")), port + 1));
+		MenuHeading(TinyString::from_format(fmt::runtime(FSUI_ICONSTR(ICON_FA_PLUG, "USB Port {}")), port_name));
 
 		const std::string type(USB::GetConfigDevice(*bsi, port));
 		if (MenuButton(FSUI_ICONSTR(ICON_PF_USB, "Device Type"), USB::GetDeviceName(type)))
 		{
-			const std::vector<std::pair<const char*, const char*>> raw_options = USB::GetDeviceTypes();
+			const std::vector<std::pair<const char*, const char*>> raw_options = USB::GetDeviceTypes(port);
 			ImGuiFullscreen::ChoiceDialogOptions options;
 			options.reserve(raw_options.size());
 			for (auto& it : raw_options)
 			{
 				options.emplace_back(it.second, type == it.first);
 			}
-			OpenChoiceDialog(fmt::format(FSUI_FSTR("Port {} Device"), port + 1).c_str(), false, std::move(options),
+			OpenChoiceDialog(fmt::format(FSUI_FSTR("Port {} Device"), port_name).c_str(), false, std::move(options),
 				[game_settings = IsEditingGameSettings(bsi), raw_options = std::move(raw_options), port](
 					s32 index, const std::string& title, bool checked) {
 					if (index < 0)
@@ -5662,7 +5666,7 @@ void FullscreenUI::DrawControllerSettingsPage()
 				for (u32 i = 0; i < subtypes.size(); i++)
 					options.emplace_back(subtypes[i], i == subtype);
 
-				OpenChoiceDialog(fmt::format(FSUI_FSTR("Port {} Subtype"), port + 1).c_str(), false, std::move(options),
+				OpenChoiceDialog(fmt::format(FSUI_FSTR("Port {} Subtype"), port_name).c_str(), false, std::move(options),
 					[game_settings = IsEditingGameSettings(bsi), port, type](s32 index, const std::string& title, bool checked) {
 						if (index < 0)
 							return;

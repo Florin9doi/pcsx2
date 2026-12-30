@@ -478,16 +478,22 @@ void ControllerSettingsWindow::createWidgets()
 	}
 
 	// USB ports
-	for (u32 port = 0; port < USB::NUM_PORTS; port++)
+	m_usb_bindings.fill(nullptr);
+	for (const u32 port : USB::PORT_DISPLAY_ORDER)
 	{
+		// the hub's own port comes first
+		if (USB::IsHubPort(port) && m_usb_bindings[USB::GetHubParentPort(port)]->getDeviceType() != "Hub")
+			continue;
+
 		m_usb_bindings[port] = new USBDeviceWidget(m_ui.settingsContainer, this, port);
+		connect(m_usb_bindings[port], &USBDeviceWidget::hubChanged, this, &ControllerSettingsWindow::onUSBHubChanged);
 		m_ui.settingsContainer->addWidget(m_usb_bindings[port]);
 
 		const std::string dtype(getStringValue(fmt::format("USB{}", port + 1).c_str(), "Type", "None"));
 		const QString display_name(qApp->translate("USB", USB::GetDeviceName(dtype)));
 
 		QListWidgetItem* item = new QListWidgetItem();
-		item->setText(tr("USB Port %1\n%2").arg(port + 1).arg(display_name));
+		item->setText(tr("USB Port %1\n%2").arg(QString::fromStdString(USB::GetPortName(port))).arg(display_name));
 		item->setIcon(m_usb_bindings[port]->getIcon());
 		item->setData(Qt::UserRole, QVariant(MAX_PORTS + port));
 		m_ui.settingsCategory->addItem(item);
@@ -523,6 +529,22 @@ void ControllerSettingsWindow::createWidgets()
 	m_ui.renameProfile->setEnabled(isEditingProfile());
 	m_ui.deleteProfile->setEnabled(isEditingProfile());
 	m_ui.restoreDefaults->setEnabled(isEditingGlobalSettings());
+}
+
+void ControllerSettingsWindow::onUSBHubChanged(u32 port)
+{
+	createWidgets();
+
+	// stay on the same page
+	for (int i = 0; i < m_ui.settingsCategory->count(); i++)
+	{
+		const QVariant data(m_ui.settingsCategory->item(i)->data(Qt::UserRole));
+		if (data.metaType().id() == QMetaType::UInt && data.toUInt() == (MAX_PORTS + port))
+		{
+			m_ui.settingsCategory->setCurrentRow(i);
+			break;
+		}
+	}
 }
 
 void ControllerSettingsWindow::updateListDescription(u32 global_slot, ControllerBindingWidget* widget)
@@ -566,7 +588,7 @@ void ControllerSettingsWindow::updateListDescription(u32 port, USBDeviceWidget* 
 			const std::string dtype(getStringValue(fmt::format("USB{}", port + 1).c_str(), "Type", "None"));
 			const QString display_name(qApp->translate("USB", USB::GetDeviceName(dtype)));
 
-			item->setText(tr("USB Port %1\n%2").arg(port + 1).arg(display_name));
+			item->setText(tr("USB Port %1\n%2").arg(QString::fromStdString(USB::GetPortName(port))).arg(display_name));
 			item->setIcon(widget->getIcon());
 			break;
 		}

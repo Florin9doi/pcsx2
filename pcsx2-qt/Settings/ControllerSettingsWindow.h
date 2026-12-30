@@ -76,6 +76,7 @@ public Q_SLOTS:
 
 private Q_SLOTS:
 	void onCategoryCurrentRowChanged(int row);
+	void onUSBHubChanged(u32 port);
 	void onCurrentProfileChanged(int index);
 	void onNewProfileClicked();
 	void onApplyProfileClicked();

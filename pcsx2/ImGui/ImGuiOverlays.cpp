@@ -1062,7 +1062,7 @@ __ri void ImGuiManager::DrawInputsOverlay(float scale, float margin, float spaci
 
 	for (u32 port = 0; port < USB::NUM_PORTS; port++)
 	{
-		if (EmuConfig.USB.Ports[port].DeviceType >= 0)
+		if (USB::HasConfiguredDevice(port))
 			num_ports++;
 	}
 
@@ -1127,15 +1127,15 @@ __ri void ImGuiManager::DrawInputsOverlay(float scale, float margin, float spaci
 		current_y += line_height + spacing;
 	}
 
-	for (u32 port = 0; port < USB::NUM_PORTS; port++)
+	for (const u32 port : USB::PORT_DISPLAY_ORDER)
 	{
-		if (EmuConfig.USB.Ports[port].DeviceType < 0)
+		if (!USB::HasConfiguredDevice(port))
 			continue;
 
 		const std::span<const InputBindingInfo> bindings(USB::GetDeviceBindings(port));
 
 		const char* icon = USB::GetDeviceIconName(port);
-		text.format("{} {} • {} | ", ICON_PF_USB, port + 1u, icon ? icon : ICON_FA_TRIANGLE_EXCLAMATION);
+		text.format("{} {} • {} | ", ICON_PF_USB, USB::GetPortName(port), icon ? icon : ICON_FA_TRIANGLE_EXCLAMATION);
 
 		for (const InputBindingInfo& bi : bindings)
 		{

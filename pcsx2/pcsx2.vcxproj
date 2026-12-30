@@ -564,6 +564,7 @@
     <ClCompile Include="USB\usb-mic\audiodev-cubeb.cpp" />
     <ClCompile Include="USB\usb-mic\usb-headset.cpp" />
     <ClCompile Include="USB\usb-mic\usb-mic.cpp" />
+    <ClCompile Include="USB\usb-hub\usb-hub.cpp" />
     <ClCompile Include="USB\usb-link\usb-link.cpp" />
     <ClCompile Include="USB\usb-modem\modem-at.cpp" />
     <ClCompile Include="USB\usb-modem\modem-ppp.cpp" />
@@ -1073,6 +1074,7 @@
     <ClInclude Include="USB\usb-mic\audiodev.h" />
     <ClInclude Include="USB\usb-mic\usb-headset.h" />
     <ClInclude Include="USB\usb-mic\usb-mic.h" />
+    <ClInclude Include="USB\usb-hub\usb-hub.h" />
     <ClInclude Include="USB\usb-link\usb-link.h" />
     <ClInclude Include="USB\usb-modem\modem-at.h" />
     <ClInclude Include="USB\usb-modem\modem-line.h" />

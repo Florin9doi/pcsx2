@@ -7,6 +7,7 @@
 #include "USB/deviceproxy.h"
 #include "USB/qemu-usb/USBinternal.h"
 #include "USB/qemu-usb/desc.h"
+#include "USB/usb-hub/usb-hub.h"
 
 #include "common/Console.h"
 #include "common/SettingsInterface.h"
@@ -24,16 +25,17 @@
 
 namespace USB
 {
-	OHCIPort& GetOHCIPort(u32 port);
+	static OHCIPort& GetOHCIPort(u32 port);
+	static USBPort* GetPort(u32 port);
 
 	static bool CreateDevice(u32 port);
-	static void DestroyDevice(u32 port);
+	static void DestroyDevice(u32 port, bool unplug = true);
 	static void UpdateDevice(u32 port);
 
 	static bool DoOHCIState(StateWrapper& sw);
 	static void DoEndpointState(USBEndpoint* ep, StateWrapper& sw);
 	static void DoDeviceState(USBDevice* dev, StateWrapper& sw);
-	static void DoPacketState(USBPacket* p, StateWrapper& sw, const std::array<bool, 2>& valid_devices);
+	static void DoPacketState(USBPacket* p, StateWrapper& sw, const std::array<bool, NUM_PORTS>& valid_devices);
 } // namespace USB
 
 static OHCIState* s_qemu_ohci = nullptr;
@@ -52,22 +54,67 @@ std::string USB::GetConfigSection(int port)
 	return fmt::format("USB{}", port + 1);
 }
 
+std::string USB::GetPortName(u32 port)
+{
+	if (IsHubPort(port))
+		return fmt::format("{}-{}", GetHubParentPort(port) + 1, GetHubPortIndex(port) + 1);
+
+	return fmt::format("{}", port + 1);
+}
+
+bool USB::IsPortAvailable(const SettingsInterface& si, u32 port)
+{
+	return !IsHubPort(port) || RegisterDevice::instance().Index(GetConfigDevice(si, GetHubParentPort(port))) == DEVTYPE_HUB;
+}
+
+bool USB::HasConfiguredDevice(u32 port)
+{
+	const auto& ports = EmuConfig.USB.Ports;
+	return ports[port].DeviceType != DEVTYPE_NONE && ports[port].DeviceType != DEVTYPE_HUB &&
+		   (!IsHubPort(port) || ports[GetHubParentPort(port)].DeviceType == DEVTYPE_HUB);
+}
+
 OHCIPort& USB::GetOHCIPort(u32 port)
 {
+	pxAssert(port < NUM_ROOT_PORTS);
+
 	// Apparently the ports on the hub are swapped.
 	// Get this wrong and games like GT4 won't spin your wheelz.
 	const u32 rhport = (port == 0) ? 1 : 0;
 	return s_qemu_ohci->rhport[rhport];
 }
 
+// Returns null for the port of a hub which isn't connected.
+USBPort* USB::GetPort(u32 port)
+{
+	if (!IsHubPort(port))
+		return &GetOHCIPort(port).port;
+
+	const u32 parent = GetHubParentPort(port);
+	if (!s_usb_device[parent] || EmuConfig.USB.Ports[parent].DeviceType != DEVTYPE_HUB)
+		return nullptr;
+
+	return usb_hub::GetPort(s_usb_device[parent], GetHubPortIndex(port));
+}
+
 bool USB::CreateDevice(u32 port)
 {
+	USBPort* const usb_port = GetPort(port);
+	if (!usb_port)
+		return true;
+
 	const Pcsx2Config::USBOptions::Port& portcfg = EmuConfig.USB.Ports[port];
 	const DeviceProxy* proxy = (portcfg.DeviceType != DEVTYPE_NONE) ? RegisterDevice::instance().Device(portcfg.DeviceType) : nullptr;
 	if (!proxy)
 		return true;
 
-	DevCon.WriteLn("(USB) Creating a %s in port %u", proxy->Name(), port + 1);
+	if (IsHubPort(port) && portcfg.DeviceType == DEVTYPE_HUB)
+	{
+		Console.Error("(USB) A hub can't be connected to another hub (port %s).", GetPortName(port).c_str());
+		return false;
+	}
+
+	DevCon.WriteLn("(USB) Creating a %s in port %s", proxy->Name(), GetPortName(port).c_str());
 	USBDevice* dev;
 	{
 		auto lock = Host::GetSettingsLock();
@@ -75,38 +122,52 @@ bool USB::CreateDevice(u32 port)
 	}
 	if (!dev)
 	{
-		Console.Error("Failed to create USB device in port %u (%s)", port + 1, proxy->Name());
+		Console.Error("Failed to create USB device in port %s (%s)", GetPortName(port).c_str(), proxy->Name());
 		return false;
 	}
 
 	pxAssertRel(s_qemu_ohci, "Has OHCI");
-	pxAssertRel(!GetOHCIPort(port).port.dev, "No device in OHCI when creating");
-	GetOHCIPort(port).port.dev = dev;
+	pxAssertRel(!usb_port->dev, "No device in port when creating");
+	usb_port->dev = dev;
 	if (proxy->IsHotplug())
 	{
 		// Not attached to the bus, the device does it itself (DeviceProxy::Poll).
 		dev->attached = false;
-		dev->port = &GetOHCIPort(port).port;
+		dev->port = usb_port;
 	}
 	else
 	{
 		dev->attached = true;
-		usb_attach(&GetOHCIPort(port).port);
+		usb_attach(usb_port);
 	}
 	s_usb_device[port] = dev;
 	s_usb_device_proxy[port] = proxy;
 	return true;
 }
 
-void USB::DestroyDevice(u32 port)
+void USB::DestroyDevice(u32 port, bool unplug)
 {
 	USBDevice* dev = s_usb_device[port];
 	if (!dev)
 		return;
 
+	// The devices behind a hub go with it.
+	if (s_usb_device_proxy[port] == RegisterDevice::instance().Device(DEVTYPE_HUB))
+	{
+		for (u32 i = NUM_ROOT_PORTS; i < NUM_PORTS; i++)
+		{
+			if (GetHubParentPort(i) == port)
+				DestroyDevice(i, unplug);
+		}
+	}
+
+	USBPort* const usb_port = dev->port;
+	if (unplug && dev->attached && dev->state != USB_STATE_NOTATTACHED)
+		usb_detach(usb_port);
+	usb_port->dev = nullptr;
+
 	if (dev->klass.unrealize)
 		dev->klass.unrealize(dev);
-	GetOHCIPort(port).port.dev = nullptr;
 	s_usb_device[port] = nullptr;
 	s_usb_device_proxy[port] = nullptr;
 }
@@ -149,7 +210,7 @@ bool USBopen()
 void USBclose()
 {
 	for (u32 port = 0; port < USB::NUM_PORTS; port++)
-		USB::DestroyDevice(port);
+		USB::DestroyDevice(port, false);
 
 	free(s_qemu_ohci);
 	s_qemu_ohci = nullptr;
@@ -295,7 +356,7 @@ void USB::DoEndpointState(USBEndpoint* ep, StateWrapper& sw)
 	}
 }
 
-void USB::DoPacketState(USBPacket* p, StateWrapper& sw, const std::array<bool, 2>& valid_devices)
+void USB::DoPacketState(USBPacket* p, StateWrapper& sw, const std::array<bool, NUM_PORTS>& valid_devices)
 {
 	if (!sw.DoMarker("USBPacket"))
 		return;
@@ -382,7 +443,7 @@ void USB::DoPacketState(USBPacket* p, StateWrapper& sw, const std::array<bool, 2
 
 bool USB::DoState(StateWrapper& sw)
 {
-	std::array<bool, 2> valid_devices = {};
+	std::array<bool, NUM_PORTS> valid_devices = {};
 
 	if (sw.IsReading())
 	{
@@ -393,14 +454,23 @@ bool USB::DoState(StateWrapper& sw)
 			return true;
 		}
 
+		std::array<s32, NUM_PORTS> state_devtypes;
+		state_devtypes.fill(DEVTYPE_NONE);
+
 		for (u32 port = 0; port < USB::NUM_PORTS; port++)
 		{
+			// The ports of a hub are only in the state if it has the hub.
+			if (IsHubPort(port) && state_devtypes[GetHubParentPort(port)] != DEVTYPE_HUB)
+				continue;
+
 			s32 state_devtype;
 			u32 state_devsubtype;
 			u32 state_size;
 			sw.Do(&state_devtype);
 			sw.Do(&state_devsubtype);
 			sw.Do(&state_size);
+			if (!sw.HasError())
+				state_devtypes[port] = state_devtype;
 
 			// this is *assuming* the config is correct... there's no reason it shouldn't be.
 			if (sw.HasError() ||
@@ -414,6 +484,8 @@ bool USB::DoState(StateWrapper& sw)
 					usb_reattach(s_usb_device[port]->port);
 					s_usb_device_proxy[port]->StateReattached(s_usb_device[port]);
 				}
+				else if (IsHubPort(port) && GetPort(port))
+					usb_hub::DisconnectPort(s_usb_device[GetHubParentPort(port)], GetHubPortIndex(port));
 
 				sw.SkipBytes(state_size);
 				continue;
@@ -453,6 +525,9 @@ bool USB::DoState(StateWrapper& sw)
 
 		for (u32 port = 0; port < USB::NUM_PORTS; port++)
 		{
+			if (IsHubPort(port) && EmuConfig.USB.Ports[GetHubParentPort(port)].DeviceType != DEVTYPE_HUB)
+				continue;
+
 			s32 state_devtype = EmuConfig.USB.Ports[port].DeviceType;
 			u32 state_devsubtype = EmuConfig.USB.Ports[port].DeviceSubtype;
 			sw.Do(&state_devtype);
@@ -503,7 +578,7 @@ void USBasync(u32 cycles)
 	for (u32 port = 0; port < USB::NUM_PORTS; port++)
 	{
 		if (s_usb_device[port] && s_usb_device_proxy[port]->IsHotplug())
-			s_usb_device_proxy[port]->Poll(s_usb_device[port], &USB::GetOHCIPort(port).port);
+			s_usb_device_proxy[port]->Poll(s_usb_device[port], s_usb_device[port]->port);
 	}
 
 	s_usb_remaining += cycles;
@@ -562,14 +637,19 @@ const char* USB::DeviceTypeIndexToName(s32 device)
 	return proxy ? proxy->TypeName() : TRANSLATE_NOOP("USB", "None");
 }
 
-std::vector<std::pair<const char*, const char*>> USB::GetDeviceTypes()
+std::vector<std::pair<const char*, const char*>> USB::GetDeviceTypes(u32 port)
 {
 	RegisterDevice& rd = RegisterDevice::instance();
 	std::vector<std::pair<const char*, const char*>> ret;
 	ret.reserve(rd.Map().size() + 1);
 	ret.emplace_back("None", TRANSLATE_NOOP("USB", "Not Connected"));
 	for (const auto& it : rd.Map())
+	{
+		if (IsHubPort(port) && it.first == DEVTYPE_HUB)
+			continue;
+
 		ret.emplace_back(it.second->TypeName(), it.second->Name());
+	}
 	return ret;
 }
 
@@ -831,9 +911,14 @@ void USB::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
 	static_assert(Pcsx2Config::USBOptions::NUM_PORTS == NUM_PORTS);
 
+	std::array<bool, NUM_PORTS> changed;
+
 	for (u32 port = 0; port < NUM_PORTS; port++)
 	{
-		if (EmuConfig.USB.Ports[port] == old_config.USB.Ports[port])
+		// A new hub comes without its devices, and they went with the old one.
+		changed[port] = (EmuConfig.USB.Ports[port] != old_config.USB.Ports[port]) ||
+						(IsHubPort(port) && changed[GetHubParentPort(port)]);
+		if (!changed[port])
 		{
 			UpdateDevice(port);
 			continue;
