@@ -221,7 +221,7 @@ namespace usb_modem
 		Close();
 	}
 
-	bool TcpListener::Listen(u16 port)
+	bool TcpListener::Listen(u16 port, bool local_only)
 	{
 		Close();
 		InitSockets();
@@ -238,7 +238,7 @@ namespace usb_modem
 		sockaddr_in address = {};
 		address.sin_family = AF_INET;
 		address.sin_port = htons(port);
-		address.sin_addr.s_addr = htonl(INADDR_ANY);
+		address.sin_addr.s_addr = htonl(local_only ? INADDR_LOOPBACK : INADDR_ANY);
 		if (bind(Native(s), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 || listen(Native(s), 4) != 0 ||
 			!SetNonBlocking(s))
 		{

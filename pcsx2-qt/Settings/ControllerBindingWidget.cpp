@@ -1070,7 +1070,8 @@ QIcon USBDeviceWidget::getIcon() const
 		{"RealPlay", "realplay-sphere-line"}, // RealPlay Device
 		{"TrainController", "train-line"}, // Train Controller
 		{"python2io", "keyboardmania-line"}, // Python 2 IO Board
-		{"modem", "global-line"} // Modem
+		{"modem", "global-line"}, // Modem
+		{"linkcable", "usb-fill"} // Link Cable
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)

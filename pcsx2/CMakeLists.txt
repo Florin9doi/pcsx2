@@ -433,6 +433,7 @@ set(pcsx2USBSources
 	USB/usb-mic/audiodev-cubeb.cpp
 	USB/usb-mic/usb-headset.cpp
 	USB/usb-mic/usb-mic.cpp
+	USB/usb-link/usb-link.cpp
 	USB/usb-modem/modem-at.cpp
 	USB/usb-modem/modem-ppp.cpp
 	USB/usb-modem/modem-tcp.cpp
@@ -494,6 +495,7 @@ set(pcsx2USBHeaders
 	USB/usb-mic/audiodev.h
 	USB/usb-mic/usb-headset.h
 	USB/usb-mic/usb-mic.h
+	USB/usb-link/usb-link.h
 	USB/usb-modem/modem-at.h
 	USB/usb-modem/modem-line.h
 	USB/usb-modem/usb-modem.h

@@ -241,6 +241,9 @@
     <Filter Include="System\Ps2\USB\usb-hid">
       <UniqueIdentifier>{48a0208f-5734-4e6c-bb4d-3c16e0333a81}</UniqueIdentifier>
     </Filter>
+    <Filter Include="System\Ps2\USB\usb-link">
+      <UniqueIdentifier>{3d1c7f4e-6a52-4b0e-9c86-51e2a7d9f308}</UniqueIdentifier>
+    </Filter>
     <Filter Include="System\Ps2\USB\usb-modem">
       <UniqueIdentifier>{5b2ffea8-9e2f-4865-926d-bef30f47271e}</UniqueIdentifier>
     </Filter>
@@ -1255,6 +1258,9 @@
     </ClCompile>
     <ClCompile Include="USB\usb-psp\usb-psp.cpp">
       <Filter>System\Ps2\USB\usb-psp</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-link\usb-link.cpp">
+      <Filter>System\Ps2\USB\usb-link</Filter>
     </ClCompile>
     <ClCompile Include="USB\usb-modem\modem-at.cpp">
       <Filter>System\Ps2\USB\usb-modem</Filter>
@@ -2297,6 +2303,9 @@
     </ClInclude>
     <ClInclude Include="USB\usb-psp\usb-psp.h">
       <Filter>System\Ps2\USB\usb-psp</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-link\usb-link.h">
+      <Filter>System\Ps2\USB\usb-link</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-modem\modem-at.h">
       <Filter>System\Ps2\USB\usb-modem</Filter>

@@ -49,7 +49,8 @@ namespace usb_modem
 		TcpListener(const TcpListener&) = delete;
 		TcpListener& operator=(const TcpListener&) = delete;
 
-		bool Listen(u16 port);
+		/// With local_only nobody outside of this computer can connect.
+		bool Listen(u16 port, bool local_only = false);
 		void Close();
 		bool IsListening() const;
 
