@@ -45,10 +45,18 @@ namespace DVRP
 	}
 
 	// The drives of the PSX are larger than 40 GB: LBA28 reports the PS2 area (40 GB, DEV9's ATA caps it), LBA48 the
-	// whole drive, with the partitions of the DVRP above the PS2 area. Images often end before the whole drive, the
-	// sectors past their end are kept in memory only (zeros until written).
-	// Needs proper testing: 2^28 sectors assumed, the partitions of the v2 image end just below.
-	static constexpr u64 DRIVE_SECTORS = 1ull << 28;
+	// whole drive, with the partitions of the DVRP above the PS2 area. An image larger than 40 GiB is the whole drive
+	// (e.g. a VHD extended to 120 GiB), the DVRP reads and writes all of it.
+	// A 40 GiB image (a dump of the PS2 area only) gets a drive of 2^28 sectors, the sectors past its end are kept in
+	// memory only (zeros until written). Needs proper testing: 2^28 assumed, the partitions of the v2 dump end just below.
+	static constexpr u64 PS2_AREA_IMAGE_SECTORS = 40ull << 21;
+	static constexpr u64 DUMP_DRIVE_SECTORS = 1ull << 28;
+
+	static u64 DriveSectors(const ATA* ata)
+	{
+		const u64 image = ata->GetImageSectors();
+		return (image > PS2_AREA_IMAGE_SECTORS) ? image : DUMP_DRIVE_SECTORS;
+	}
 	static std::unordered_map<u64, std::array<u8, 512>> s_beyond_image;
 	static bool s_beyond_warned = false;
 
@@ -96,7 +104,7 @@ namespace DVRP
 	{
 		static u8 data[512];
 		std::memcpy(data, dev9.ata->GetIdentifyData(), sizeof(data));
-		const u64 sectors = std::max<u64>(dev9.ata->GetImageSectors(), DRIVE_SECTORS);
+		const u64 sectors = DriveSectors(dev9.ata);
 		auto word = [](int i) { return static_cast<u16>(data[i * 2] | (data[i * 2 + 1] << 8)); };
 		auto set_word = [](int i, u16 v) {
 			data[i * 2] = static_cast<u8>(v);
