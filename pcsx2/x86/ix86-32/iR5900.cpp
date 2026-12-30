@@ -836,6 +836,7 @@ void recClear(u32 addr, u32 size)
 		ceiling = pexblock->startpc;
 
 	int toRemoveLast = blockidx;
+	const u32 scanfloor = addr & ~0xfffu;
 
 	while ((pexblock = recBlocks[blockidx]))
 	{
@@ -853,7 +854,11 @@ void recClear(u32 addr, u32 size)
 			continue;
 		}
 
-		if (blockend <= addr)
+		// A block which ends before the range doesn't mean we're done: a block which starts even earlier
+		// can still reach into it (it was compiled first, and this one was cut short by a third block).
+		// Blocks never leave their page, so keep going down to the start of the page, taking everything
+		// on the way with us. Clearing more than asked is harmless.
+		if (blockend <= addr && blockstart < scanfloor)
 		{
 			lowerextent = std::max(lowerextent, blockend);
 			break;
