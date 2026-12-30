@@ -61,6 +61,8 @@
 		<file>icons/black/svg/guncon2-line.svg</file>
 		<file>icons/black/svg/headset-line.svg</file>
 		<file>icons/black/svg/heart-circle-line.svg</file>
+		<file>icons/black/svg/i.link-line.svg</file>
+		<file>icons/black/svg/i.link-off-line.svg</file>
 		<file>icons/black/svg/image-fill.svg</file>
 		<file>icons/black/svg/interface-line.svg</file>
 		<file>icons/black/svg/jogcon-line.svg</file>
@@ -176,6 +178,8 @@
 		<file>icons/white/svg/guncon2-line.svg</file>
 		<file>icons/white/svg/headset-line.svg</file>
 		<file>icons/white/svg/heart-circle-line.svg</file>
+		<file>icons/white/svg/i.link-line.svg</file>
+		<file>icons/white/svg/i.link-off-line.svg</file>
 		<file>icons/white/svg/image-fill.svg</file>
 		<file>icons/white/svg/interface-line.svg</file>
 		<file>icons/white/svg/jogcon-line.svg</file>

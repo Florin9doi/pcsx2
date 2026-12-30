@@ -1,0 +1,50 @@
+<svg
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="white"
+>
+    <!-- Dot of the "i" -->
+    <circle cx="12" cy="6" r="2" />
+
+    <defs>
+        <!-- Mask that carves the left half of the circle out of the base -->
+        <mask id="ibase-cut">
+            <!-- Base fully visible in mask -->
+            <rect x="10" y="9" width="4" height="11" fill="white" />
+
+            <!-- Left half of circle (r=2 at 14,18) to be subtracted -->
+            <!-- Black in mask = transparent in final -->
+            <path
+                d="
+                    M14 16
+                    A2 2 0 0 0 12 18
+                    A2 2 0 0 0 14 20
+                    Z
+                "
+                fill="black"
+            />
+        </mask>
+    </defs>
+
+    <!-- Stem of the "i" with left half of circle carved out -->
+    <rect
+        x="10"
+        y="9"
+        width="4"
+        height="11"
+        fill="white"
+        mask="url(#ibase-cut)"
+    />
+
+    <!-- Right half of the circle (r=2 at 14,18) -->
+    <path
+        d="
+            M14 16
+            A2 2 0 0 1 16 18
+            A2 2 0 0 1 14 20
+            Z
+        "
+        fill="white"
+    />
+</svg>

@@ -53,7 +53,7 @@ QIcon FireWireDeviceWidget::getIcon() const
 			return QIcon::fromTheme(icons[i][1]);
 	}
 
-	return QIcon::fromTheme("keyboardmania-line");
+	return QIcon::fromTheme("i.link-off-line");
 }
 
 void FireWireDeviceWidget::populatePages()
