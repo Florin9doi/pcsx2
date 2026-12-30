@@ -423,6 +423,7 @@ set(pcsx2USBSources
     USB/usb-python2/devices/thrilldrive_handle.cpp
     USB/usb-python2/devices/toysmarch_drumpad.cpp
 	USB/usb-eyetoy/cam-jpeg.cpp
+	USB/usb-eyetoy/jo_jpeg.cpp
 	USB/usb-eyetoy/jo_mpeg.cpp
 	USB/usb-eyetoy/usb-eyetoy-webcam.cpp
 	USB/usb-hid/usb-hid.cpp
@@ -467,6 +468,7 @@ set(pcsx2USBHeaders
     USB/usb-python2/devices/thrilldrive_handle.h
     USB/usb-python2/devices/toysmarch_drumpad.h
 	USB/usb-eyetoy/cam-jpeg.h
+	USB/usb-eyetoy/jo_jpeg.h
 	USB/usb-eyetoy/jo_mpeg.h
 	USB/usb-eyetoy/ov519.h
 	USB/usb-eyetoy/usb-eyetoy-webcam.h

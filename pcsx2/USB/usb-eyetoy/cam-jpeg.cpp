@@ -6,6 +6,7 @@
 #include "common/Console.h"
 
 #include <jpeglib.h>
+#include "jo_jpeg.h"
 
 #include <csetjmp>
 
@@ -38,6 +39,7 @@ static bool HandleJPEGError(JPEGErrorHandler* eh)
 
 bool CompressCamJPEG(std::vector<u8>* buffer, const u8* image, u32 width, u32 height, int quality)
 {
+#if 0
 	struct MemCallback
 	{
 		jpeg_destination_mgr mgr;
@@ -110,6 +112,13 @@ bool CompressCamJPEG(std::vector<u8>* buffer, const u8* image, u32 width, u32 he
 	jpeg_finish_compress(&info);
 	jpeg_destroy_compress(&info);
 	return result;
+#else
+	static u8 arr[640 * 480 * 4];
+	u8* arr_ptr = (u8*) &arr;
+	const unsigned long len = jo_write_jpg((unsigned char**) &arr_ptr, image, width, height, 3, quality);
+	buffer->assign(arr, arr + len);
+	return true;
+#endif
 }
 
 bool DecompressCamJPEG(std::vector<u8>* buffer, u32* width, u32* height, const u8* data, size_t data_size)

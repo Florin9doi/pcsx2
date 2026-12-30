@@ -1211,6 +1211,9 @@
     <ClCompile Include="USB\shared\ringbuffer.cpp">
       <Filter>System\Ps2\USB\shared</Filter>
     </ClCompile>
+    <ClCompile Include="USB\usb-eyetoy\jo_jpeg.cpp">
+      <Filter>System\Ps2\USB\usb-eyetoy</Filter>
+    </ClCompile>
     <ClCompile Include="USB\usb-eyetoy\jo_mpeg.cpp">
       <Filter>System\Ps2\USB\usb-eyetoy</Filter>
     </ClCompile>
@@ -2200,6 +2203,9 @@
       <Filter>System\Ps2\USB\shared</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-eyetoy\cam-windows.h">
+      <Filter>System\Ps2\USB\usb-eyetoy</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-eyetoy\jo_jpeg.h">
       <Filter>System\Ps2\USB\usb-eyetoy</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-eyetoy\jo_mpeg.h">

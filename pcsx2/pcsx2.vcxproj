@@ -549,6 +549,7 @@
     <ClCompile Include="USB\shared\ringbuffer.cpp" />
     <ClCompile Include="USB\usb-eyetoy\cam-jpeg.cpp" />
     <ClCompile Include="USB\usb-eyetoy\cam-windows.cpp" />
+    <ClCompile Include="USB\usb-eyetoy\jo_jpeg.cpp" />
     <ClCompile Include="USB\usb-eyetoy\jo_mpeg.cpp" />
     <ClCompile Include="USB\usb-eyetoy\usb-eyetoy-webcam.cpp" />
     <ClCompile Include="USB\usb-hid\usb-hid.cpp" />
@@ -1033,6 +1034,7 @@
     <ClInclude Include="USB\shared\ringbuffer.h" />
     <ClInclude Include="USB\usb-eyetoy\cam-jpeg.h" />
     <ClInclude Include="USB\usb-eyetoy\cam-windows.h" />
+    <ClInclude Include="USB\usb-eyetoy\jo_jpeg.h" />
     <ClInclude Include="USB\usb-eyetoy\jo_mpeg.h" />
     <ClInclude Include="USB\usb-eyetoy\ov519.h" />
     <ClInclude Include="USB\usb-eyetoy\usb-eyetoy-webcam.h" />
