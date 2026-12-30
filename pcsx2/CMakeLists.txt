@@ -415,6 +415,7 @@ set(pcsx2USBSources
 	USB/qemu-usb/input-keymap-qcode-to-qnum.cpp
 	USB/qemu-usb/usb-ohci.cpp
 	USB/shared/ringbuffer.cpp
+	USB/usb-pad/usb-headtracker.cpp
 	USB/usb-perfect-pool-camera/perfect-pool-camera.cpp
     USB/usb-python2/ddr-hardware.cpp
     USB/usb-python2/usb-python2.cpp
@@ -474,6 +475,7 @@ set(pcsx2USBHeaders
 	USB/qemu-usb/queue.h
 	USB/qemu-usb/qusb.h
 	USB/shared/ringbuffer.h
+	USB/usb-pad/usb-headtracker.h
 	USB/usb-perfect-pool-camera/perfect-pool-camera.h
     USB/usb-python2/ddr-hardware.h
     USB/usb-python2/usb-python2.h

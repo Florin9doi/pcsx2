@@ -13,6 +13,7 @@
 #include "usb-pad/usb-buzz.h"
 #include "usb-pad/usb-flightstick.h"
 #include "usb-pad/usb-gametrak.h"
+#include "usb-pad/usb-headtracker.h"
 #include "usb-pad/usb-realplay.h"
 #include "usb-pad/usb-rhythm.h"
 #include "usb-pad/usb-seamic.h"
@@ -119,6 +120,7 @@ void RegisterDevice::Register()
 	inst.Add(DEVTYPE_LINK_CABLE, new usb_link::LinkCableDevice());
 	inst.Add(DEVTYPE_HUB, new usb_hub::HubDevice());
 	inst.Add(DEVTYPE_FLIGHTSTICK, new usb_pad::FlightStickDevice());
+	inst.Add(DEVTYPE_HEAD_TRACKER, new usb_pad::HeadTrackerDevice());
 }
 
 void RegisterDevice::Unregister()

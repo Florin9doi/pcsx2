@@ -50,6 +50,7 @@ enum DeviceType : s32
 	DEVTYPE_LINK_CABLE,
 	DEVTYPE_HUB,
 	DEVTYPE_FLIGHTSTICK,
+	DEVTYPE_HEAD_TRACKER,
 };
 
 class DeviceProxy

@@ -1298,6 +1298,9 @@
     <ClCompile Include="USB\usb-pad\usb-buzz.cpp">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClCompile>
+    <ClCompile Include="USB\usb-pad\usb-headtracker.cpp">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClCompile>
     <ClCompile Include="USB\usb-pad\usb-gametrak.cpp">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClCompile>
@@ -2359,6 +2362,9 @@
       <Filter>System\Ps2\USB\usb-hid</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-pad\usb-buzz.h">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-pad\usb-headtracker.h">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-pad\usb-gametrak.h">

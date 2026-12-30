@@ -1124,7 +1124,8 @@ QIcon USBDeviceWidget::getIcon() const
 		{"modem", "global-line"}, // Modem
 		{"linkcable", "usb-fill"}, // Link Cable
 		{"Hub", "usb-hub"}, // USB Hub
-		{"FlightStickController", "controller-line"} // Hori FlightStick
+		{"FlightStickController", "controller-line"}, // Hori FlightStick
+		{"HeadTracker", "headset-line"} // Head Tracker (PUD-J5A)
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)

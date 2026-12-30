@@ -577,6 +577,7 @@
     <ClCompile Include="USB\usb-pad\usb-buzz.cpp" />
     <ClCompile Include="USB\usb-pad\usb-flightstick.cpp" />
     <ClCompile Include="USB\usb-pad\usb-gametrak.cpp" />
+    <ClCompile Include="USB\usb-pad\usb-headtracker.cpp" />
     <ClCompile Include="USB\usb-pad\usb-pad-ff.cpp" />
     <ClCompile Include="USB\usb-pad\usb-pad-sdl-ff.cpp" />
     <ClCompile Include="USB\usb-pad\usb-realplay.cpp" />
@@ -1089,6 +1090,7 @@
     <ClInclude Include="USB\usb-pad\usb-buzz.h" />
     <ClInclude Include="USB\usb-pad\usb-flightstick.h" />
     <ClInclude Include="USB\usb-pad\usb-gametrak.h" />
+    <ClInclude Include="USB\usb-pad\usb-headtracker.h" />
     <ClInclude Include="USB\usb-pad\usb-pad-ff.h" />
     <ClInclude Include="USB\usb-pad\usb-pad-sdl-ff.h" />
     <ClInclude Include="USB\usb-pad\usb-realplay.h" />
