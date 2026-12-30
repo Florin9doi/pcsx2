@@ -371,7 +371,7 @@ namespace usb_eyetoy
 						comprBuf.data(), data, frame_width, frame_height, JO_BGR24, mirroring_enabled ? JO_FLIP_X : JO_NONE, JO_FLIP_Y);
 					comprBuf.resize(comprLen);
 				}
-				else if (frame_format == format_jpeg)
+				else if (frame_format == format_jpeg || frame_format == format_jpeg_cmr)
 				{
 					// flip Y - always required on windows
 					unsigned char* data2 = (unsigned char*)calloc(1, comprBufSize);
@@ -387,7 +387,7 @@ namespace usb_eyetoy
 						}
 					}
 
-					if (!CompressCamJPEG(&comprBuf, data2, frame_width, frame_height, 80))
+					if (!CompressCamJPEG(&comprBuf, data2, frame_width, frame_height, frame_format == format_jpeg_cmr))
 						comprBuf.clear();
 
 					free(data2);
@@ -451,9 +451,9 @@ namespace usb_eyetoy
 				const size_t comprLen = jo_write_mpeg(comprBuf.data(), rgbData, frame_width, frame_height, JO_RGB24, JO_NONE, JO_NONE);
 				comprBuf.resize(comprLen);
 			}
-			else if (frame_format == format_jpeg)
+			else if (frame_format == format_jpeg || frame_format == format_jpeg_cmr)
 			{
-				if (!CompressCamJPEG(&comprBuf, rgbData, frame_width, frame_height, 80))
+				if (!CompressCamJPEG(&comprBuf, rgbData, frame_width, frame_height, frame_format == format_jpeg_cmr))
 					comprBuf.clear();
 			}
 			else

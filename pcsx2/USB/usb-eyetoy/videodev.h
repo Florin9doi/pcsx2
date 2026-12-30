@@ -14,6 +14,7 @@ namespace usb_eyetoy
 	{
 		format_mpeg,
 		format_jpeg,
+		format_jpeg_cmr,
 		format_yuv400
 	};
 
@@ -21,6 +22,7 @@ namespace usb_eyetoy
 	{
 		TYPE_EYETOY,
 		TYPE_OV511P,
+		TYPE_CMR,
 	};
 
 	class VideoDevice

@@ -28,6 +28,6 @@
 // then include jo_jpeg.c from it.
 
 // Returns false on failure
-extern unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int height, int comp, int quality);
+extern unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int height, int comp, int mode);
 
 #endif // JO_INCLUDE_JPEG_H

@@ -34,14 +34,14 @@
 
 static const unsigned char s_jo_ZigZag[] = { 0,1,5,6,14,15,27,28,2,4,7,13,16,26,29,42,3,8,12,17,25,30,41,43,9,11,18,24,31,40,44,53,10,19,23,32,39,45,52,54,20,22,33,38,46,51,55,60,21,34,37,47,50,56,59,61,35,36,48,49,57,58,62,63 };
 
-static void jo_writeBits(unsigned char **buf, int *bitBuf, int *bitCnt, const unsigned short *bs) {
+static void jo_writeBits(unsigned char **buf, int *bitBuf, int *bitCnt, const unsigned short *bs, bool mode) {
 	*bitCnt += bs[1];
 	*bitBuf |= bs[0] << (24 - *bitCnt);
 	while(*bitCnt >= 8) {
 		unsigned char c = (*bitBuf >> 16) & 255;
 		**(buf) = c & 0xff;
 		*buf += 1;
-		if(c == 255) {
+		if(c == 255 && mode == 0) {
 			**(buf) = 0;
 			*buf += 1;
 		}
@@ -108,7 +108,7 @@ static void jo_calcBits(int val, unsigned short bits[2]) {
 	bits[0] = val & ((1<<bits[1])-1);
 }
 
-static int jo_processDU(unsigned char **buf, int *bitBuf, int *bitCnt, float *CDU, int du_stride, float *fdtbl, int DC, const unsigned short HTDC[256][2], const unsigned short HTAC[256][2]) {
+static int jo_processDU(unsigned char **buf, int *bitBuf, int *bitCnt, float *CDU, int du_stride, float *fdtbl, int DC, const unsigned short HTDC[256][2], const unsigned short HTAC[256][2], int mode) {
 	const unsigned short EOB[2] = { HTAC[0x00][0], HTAC[0x00][1] };
 	const unsigned short M16zeroes[2] = { HTAC[0xF0][0], HTAC[0xF0][1] };
 
@@ -133,12 +133,12 @@ static int jo_processDU(unsigned char **buf, int *bitBuf, int *bitCnt, float *CD
 	// Encode DC
 	int diff = DU[0] - DC;
 	if (diff == 0) {
-		jo_writeBits(buf, bitBuf, bitCnt, HTDC[0]);
+		jo_writeBits(buf, bitBuf, bitCnt, HTDC[0], mode);
 	} else {
 		unsigned short bits[2];
 		jo_calcBits(diff, bits);
-		jo_writeBits(buf, bitBuf, bitCnt, HTDC[bits[1]]);
-		jo_writeBits(buf, bitBuf, bitCnt, bits);
+		jo_writeBits(buf, bitBuf, bitCnt, HTDC[bits[1]], mode);
+		jo_writeBits(buf, bitBuf, bitCnt, bits, mode);
 	}
 	// Encode ACs
 	int end0pos = 63;
@@ -146,7 +146,7 @@ static int jo_processDU(unsigned char **buf, int *bitBuf, int *bitCnt, float *CD
 	}
 	// end0pos = first element in reverse order !=0
 	if(end0pos == 0) {
-		jo_writeBits(buf, bitBuf, bitCnt, EOB);
+		jo_writeBits(buf, bitBuf, bitCnt, EOB, mode);
 		return DU[0];
 	}
 	for(int i = 1; i <= end0pos; ++i) {
@@ -157,21 +157,21 @@ static int jo_processDU(unsigned char **buf, int *bitBuf, int *bitCnt, float *CD
 		if ( nrzeroes >= 16 ) {
 			int lng = nrzeroes>>4;
 			for (int nrmarker=1; nrmarker <= lng; ++nrmarker)
-				jo_writeBits(buf, bitBuf, bitCnt, M16zeroes);
+				jo_writeBits(buf, bitBuf, bitCnt, M16zeroes, mode);
 			nrzeroes &= 15;
 		}
 		unsigned short bits[2];
 		jo_calcBits(DU[i], bits);
-		jo_writeBits(buf, bitBuf, bitCnt, HTAC[(nrzeroes<<4)+bits[1]]);
-		jo_writeBits(buf, bitBuf, bitCnt, bits);
+		jo_writeBits(buf, bitBuf, bitCnt, HTAC[(nrzeroes<<4)+bits[1]], mode);
+		jo_writeBits(buf, bitBuf, bitCnt, bits, mode);
 	}
 	if(end0pos != 63) {
-		jo_writeBits(buf, bitBuf, bitCnt, EOB);
+		jo_writeBits(buf, bitBuf, bitCnt, EOB, mode);
 	}
 	return DU[0];
 }
 
-unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int height, int comp, int quality) {
+unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int height, int comp, int mode) {
 	// Constants that don't pollute global namespace
 	static const unsigned char std_dc_luminance_nrcodes[] = {0,0,1,5,1,1,1,1,1,1,0,0,0,0,0,0,0};
 	static const unsigned char std_dc_luminance_values[] = {0,1,2,3,4,5,6,7,8,9,10,11};
@@ -245,59 +245,53 @@ unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int
 	}
 
 	unsigned char *head = *buf;
-	quality = quality ? quality : 90;
-	int subsample = quality <= 90 ? 1 : 0;
-	quality = quality < 1 ? 1 : quality > 100 ? 100 : quality;
-	quality = quality < 50 ? 5000 / quality : 200 - quality * 2;
+	unsigned char YTable[2][64] = {
+	{
+		0x12, 0x0C, 0x0E, 0x10, 0x0E, 0x0B, 0x12, 0x10, 0x0F, 0x10, 0x14, 0x13, 0x12, 0x15, 0x1B, 0x2D,
+		0x1D, 0x1B, 0x19, 0x19, 0x1B, 0x37, 0x27, 0x2A, 0x21, 0x2D, 0x41, 0x39, 0x45, 0x44, 0x40, 0x39,
+		0x3F, 0x3E, 0x48, 0x51, 0x68, 0x58, 0x48, 0x4D, 0x62, 0x4E, 0x3E, 0x3F, 0x5A, 0x7B, 0x5B, 0x62,
+		0x6B, 0x6E, 0x74, 0x75, 0x74, 0x46, 0x57, 0x7F, 0x88, 0x7E, 0x71, 0x87, 0x68, 0x72, 0x74, 0x6F
+	},{
+		0x10, 0x0b, 0x0c, 0x0e, 0x0c, 0x0a, 0x10, 0x0e, 0x0d, 0x0e, 0x12, 0x11, 0x10, 0x13, 0x18, 0x28,
+		0x1a, 0x18, 0x16, 0x16, 0x18, 0x31, 0x23, 0x25, 0x1d, 0x28, 0x3a, 0x33, 0x3d, 0x3c, 0x39, 0x33,
+		0x38, 0x37, 0x40, 0x48, 0x5c, 0x4e, 0x40, 0x44, 0x57, 0x45, 0x37, 0x38, 0x50, 0x6d, 0x51, 0x57,
+		0x5f, 0x62, 0x67, 0x68, 0x67, 0x3e, 0x4d, 0x71, 0x79, 0x70, 0x64, 0x78, 0x5c, 0x65, 0x67, 0x63
+	}};
 
-	/*
-	unsigned char YTable[64], UVTable[64];
-	for(int i = 0; i < 64; ++i) {
-		int yti = (YQT[i]*quality+50)/100;
-		YTable[s_jo_ZigZag[i]] = yti < 1 ? 1 : yti > 255 ? 255 : yti;
-		int uvti  = (UVQT[i]*quality+50)/100;
-		UVTable[s_jo_ZigZag[i]] = uvti < 1 ? 1 : uvti > 255 ? 255 : uvti;
-	}
-	/*/
-	unsigned char YTable[64] = {
-		0x12, 0x0C, 0x0E, 0x10, 0x0E, 0x0B, 0x12, 0x10,
-		0x0F, 0x10, 0x14, 0x13, 0x12, 0x15, 0x1B, 0x2D,
-		0x1D, 0x1B, 0x19, 0x19, 0x1B, 0x37, 0x27, 0x2A,
-		0x21, 0x2D, 0x41, 0x39, 0x45, 0x44, 0x40, 0x39,
-		0x3F, 0x3E, 0x48, 0x51, 0x68, 0x58, 0x48, 0x4D,
-		0x62, 0x4E, 0x3E, 0x3F, 0x5A, 0x7B, 0x5B, 0x62,
-		0x6B, 0x6E, 0x74, 0x75, 0x74, 0x46, 0x57, 0x7F,
-		0x88, 0x7E, 0x71, 0x87, 0x68, 0x72, 0x74, 0x6F};
-	unsigned char UVTable[64] = {
-		0x13, 0x14, 0x14, 0x1B, 0x18, 0x1B, 0x35, 0x1D,
-		0x1D, 0x35, 0x6F, 0x4A, 0x3F, 0x4A, 0x6F, 0x6F,
-		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F,
-		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F,
-		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F,
-		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F,
-		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F,
-		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F};
+	unsigned char UVTable[2][64] = {
+	{
+		0x13, 0x14, 0x14, 0x1B, 0x18, 0x1B, 0x35, 0x1D, 0x1D, 0x35, 0x6F, 0x4A, 0x3F, 0x4A, 0x6F, 0x6F,
+		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F,
+		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F,
+		0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F
+	},{
+		0x11, 0x12, 0x12, 0x18, 0x15, 0x18, 0x2f, 0x1a, 0x1a, 0x2f, 0x63, 0x42, 0x38, 0x42, 0x63, 0x63,
+		0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63,
+		0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63,
+		0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63, 0x63
+	}};
 	//*/
 
 	float fdtbl_Y[64], fdtbl_UV[64];
 	for(int row = 0, k = 0; row < 8; ++row) {
 		for(int col = 0; col < 8; ++col, ++k) {
-			fdtbl_Y[k]  = 1 / (YTable [s_jo_ZigZag[k]] * aasf[row] * aasf[col]);
-			fdtbl_UV[k] = 1 / (UVTable[s_jo_ZigZag[k]] * aasf[row] * aasf[col]);
+			fdtbl_Y[k]  = 1 / (YTable [!!mode][s_jo_ZigZag[k]] * aasf[row] * aasf[col]);
+			fdtbl_UV[k] = 1 / (UVTable[!!mode][s_jo_ZigZag[k]] * aasf[row] * aasf[col]);
 		}
 	}
 
+	if (mode == 0) {
 	// Write Headers
 	static const unsigned char head_APP0[] = { 0xFF,0xD8, 0xFF,0xE0,0,0x10,'J','F','I','F',0,1,1,1,0,0,0,0,0,0 };
 	jo_write(buf, head_APP0, sizeof(head_APP0));
 
 	static const unsigned char head_DQT_Y[] = { 0xFF,0xDB,0,0x43,0 };
 	jo_write(buf, head_DQT_Y, sizeof(head_DQT_Y));
-	jo_write(buf, YTable, sizeof(YTable));
+	jo_write(buf, YTable[!!mode], sizeof(YTable));
 
 	static const unsigned char head_DQT_UV[] = { 0xFF,0xDB,0,0x43,1 };
 	jo_write(buf, head_DQT_UV, sizeof(head_DQT_UV));
-	jo_write(buf, UVTable, sizeof(UVTable));
+	jo_write(buf, UVTable[!!mode], sizeof(UVTable));
 
 	const unsigned char head_DHT0[] = { 0xFF,0xC4,0x00,3+sizeof(std_dc_luminance_nrcodes)-1+sizeof(std_dc_luminance_values),0 }; // HTYDCinfo
 	jo_write(buf, head_DHT0, sizeof(head_DHT0));
@@ -319,11 +313,12 @@ unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int
 	jo_write(buf, std_ac_chrominance_nrcodes+1, sizeof(std_ac_chrominance_nrcodes)-1);
 	jo_write(buf, std_ac_chrominance_values, sizeof(std_ac_chrominance_values));
 
-	const unsigned char head_SOF0[] = { 0xFF,0xC0,0,0x11,8,(unsigned char)(height>>8),(unsigned char)(height&0xFF),(unsigned char)(width>>8),(unsigned char)(width&0xFF),3,1,(unsigned char)(subsample?0x21:0x11),0,2,0x11,1,3,0x11,1 };
+	const unsigned char head_SOF0[] = { 0xFF,0xC0,0,0x11,8,(unsigned char)(height>>8),(unsigned char)(height&0xFF),(unsigned char)(width>>8),(unsigned char)(width&0xFF),3,1,(unsigned char)(0x21),0,2,0x11,1,3,0x11,1 };
 	jo_write(buf, head_SOF0, sizeof(head_SOF0));
 
 	static const unsigned char head_SOS[] = { 0xFF,0xDA,0,0xC,3,1,0,2,0x11,3,0x11,0,0x3F,0 };
 	jo_write(buf, head_SOS, sizeof(head_SOS));
+	}
 
 	// Encode 8x8 macroblocks
 	int ofsG = comp > 1 ? 1 : 0, ofsB = comp > 1 ? 2 : 0;
@@ -332,7 +327,6 @@ unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int
 	const unsigned char *dataB = dataR + ofsB;
 	int DCY=0, DCU=0, DCV=0;
 	int bitBuf=0, bitCnt=0;
-	if(subsample) { // 2:1:1
 		for(int y = 0; y < height; y += 8) {
 			for(int x = 0; x < width; x += 16) {
 				float Y[128], U[128], V[128];
@@ -347,8 +341,8 @@ unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int
 						V[pos]=+0.50000f*r-0.41869f*g-0.08131f*b;
 					}
 				}
-				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+0, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT);
-				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+8, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT);
+				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+0, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT, mode);
+				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+8, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT, mode);
 				// subsample U,V
 				float subU[64], subV[64];
 				for(int yy = 0, pos = 0; yy < 8; ++yy) {
@@ -358,71 +352,19 @@ unsigned long jo_write_jpg(unsigned char **buf, const void *data, int width, int
 						subV[pos] = (V[j+0] + V[j+1]) * 0.5f;
 					}
 				}
-				DCU = jo_processDU(buf, &bitBuf, &bitCnt, subU, 8, fdtbl_UV, DCU, UVDC_HT, UVAC_HT);
-				DCV = jo_processDU(buf, &bitBuf, &bitCnt, subV, 8, fdtbl_UV, DCV, UVDC_HT, UVAC_HT);
+				DCU = jo_processDU(buf, &bitBuf, &bitCnt, subU, 8, fdtbl_UV, DCU, UVDC_HT, UVAC_HT, mode);
+				DCV = jo_processDU(buf, &bitBuf, &bitCnt, subV, 8, fdtbl_UV, DCV, UVDC_HT, UVAC_HT, mode);
 			}
 		}
-	/*
-	} else if(subsample) { // 4:1:1
-		for(int y = 0; y < height; y += 16) {
-			for(int x = 0; x < width; x += 16) {
-				float Y[256], U[256], V[256];
-				for(int row = y, pos = 0; row < y+16; ++row) {
-					for(int col = x; col < x+16; ++col, ++pos) {
-						int prow = row >= height ? height-1 : row;
-						int pcol = col >= width ? width-1 : col;
-						int p = prow*width*comp + pcol*comp;
-						float r = dataR[p], g = dataG[p], b = dataB[p];
-						Y[pos]=+0.29900f*r+0.58700f*g+0.11400f*b-128;
-						U[pos]=-0.16874f*r-0.33126f*g+0.50000f*b;
-						V[pos]=+0.50000f*r-0.41869f*g-0.08131f*b;
-					}
-				}
-				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+0, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT);
-				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+8, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT);
-				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+128, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT);
-				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y+136, 16, fdtbl_Y, DCY, YDC_HT, YAC_HT);
-				// subsample U,V
-				float subU[64], subV[64];
-				for(int yy = 0, pos = 0; yy < 8; ++yy) {
-					for(int xx = 0; xx < 8; ++xx, ++pos) {
-						int j = yy*32+xx*2;
-						subU[pos] = (U[j+0] + U[j+1] + U[j+16] + U[j+17]) * 0.25f;
-						subV[pos] = (V[j+0] + V[j+1] + V[j+16] + V[j+17]) * 0.25f;
-					}
-				}
-				DCU = jo_processDU(buf, &bitBuf, &bitCnt, subU, 8, fdtbl_UV, DCU, UVDC_HT, UVAC_HT);
-				DCV = jo_processDU(buf, &bitBuf, &bitCnt, subV, 8, fdtbl_UV, DCV, UVDC_HT, UVAC_HT);
-			}
-		}
-	*/
-	} else {
-		for(int y = 0; y < height; y += 8) {
-			for(int x = 0; x < width; x += 8) {
-				float Y[64], U[64], V[64];
-				for(int row = y, pos = 0; row < y+8; ++row) {
-					for(int col = x; col < x+8; ++col, ++pos) {
-						int prow = row >= height ? height-1 : row;
-						int pcol = col >= width ? width-1 : col;
-						int p = prow*width*comp + pcol*comp;
-						float r = dataR[p], g = dataG[p], b = dataB[p];
-						Y[pos]=+0.29900f*r+0.58700f*g+0.11400f*b-128;
-						U[pos]=-0.16874f*r-0.33126f*g+0.50000f*b;
-						V[pos]=+0.50000f*r-0.41869f*g-0.08131f*b;
-					}
-				}
-				DCY = jo_processDU(buf, &bitBuf, &bitCnt, Y, 8, fdtbl_Y, DCY, YDC_HT, YAC_HT);
-				DCU = jo_processDU(buf, &bitBuf, &bitCnt, U, 8, fdtbl_UV, DCU, UVDC_HT, UVAC_HT);
-				DCV = jo_processDU(buf, &bitBuf, &bitCnt, V, 8, fdtbl_UV, DCV, UVDC_HT, UVAC_HT);
-			}
-		}
-	}
 
 	// Do the bit alignment of the EOI marker
 	static const unsigned short fillBits[] = {0x7F, 7};
-	jo_writeBits(buf, &bitBuf, &bitCnt, fillBits);
+	jo_writeBits(buf, &bitBuf, &bitCnt, fillBits, mode);
+
+	if (mode == 0) {
 	static const unsigned char EOI[] = { 0xFF,0xD9 };
 	jo_write(buf, EOI, sizeof(EOI));
+	}
 
 	return *buf - head;
 }

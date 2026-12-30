@@ -37,7 +37,7 @@ static bool HandleJPEGError(JPEGErrorHandler* eh)
 	return false;
 }
 
-bool CompressCamJPEG(std::vector<u8>* buffer, const u8* image, u32 width, u32 height, int quality)
+bool CompressCamJPEG(std::vector<u8>* buffer, const u8* image, u32 width, u32 height, int mode)
 {
 #if 0
 	struct MemCallback
@@ -115,7 +115,7 @@ bool CompressCamJPEG(std::vector<u8>* buffer, const u8* image, u32 width, u32 he
 #else
 	static u8 arr[640 * 480 * 4];
 	u8* arr_ptr = (u8*) &arr;
-	const unsigned long len = jo_write_jpg((unsigned char**) &arr_ptr, image, width, height, 3, quality);
+	const unsigned long len = jo_write_jpg((unsigned char**) &arr_ptr, image, width, height, 3, mode);
 	buffer->assign(arr, arr + len);
 	return true;
 #endif
