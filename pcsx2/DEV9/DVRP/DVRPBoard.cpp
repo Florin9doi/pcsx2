@@ -4,25 +4,10 @@
 #include "DVRPBoard.h"
 #include "FRDisasm.h"
 
-#include "fmt/format.h"
+#include "DVRPLog.h"
 
 #include <algorithm>
 #include <cstring>
-
-#ifdef DVRP_STANDALONE
-#include <cstdio>
-#define DVRP_LOG(...) std::fprintf(stderr, "%s\n", fmt::format(__VA_ARGS__).c_str())
-#else
-#include "common/Console.h"
-#define DVRP_LOG(...) Console.WriteLn(Color_StrongBlue, fmt::format(__VA_ARGS__))
-#endif
-
-#ifdef DVRP_STANDALONE
-#define DVRP_DEVLOG DVRP_LOG
-#else
-// Shown with verbose logging.
-#define DVRP_DEVLOG(...) DevCon.WriteLn(Color_StrongBlue, fmt::format(__VA_ARGS__))
-#endif
 
 namespace DVRP
 {
@@ -152,6 +137,9 @@ namespace DVRP
 		}
 		m_io[IO_RSRR] = 0x80; // power-on reset
 		m_host = {};
+		m_ata.Reset();
+		m_ata_irq = false;
+		m_ata_dmarq = false;
 		m_ext_regs.clear();
 
 		// The boot loader in the DVRP flash is not emulated: the firmware starts at its entry with the bus already set up.
@@ -360,8 +348,17 @@ namespace DVRP
 			return;
 		}
 		const u32 n = static_cast<u32>(w);
+		const bool dmac = addr + n > IO_DMACA0 && addr < IO_DMACR;
+		const u32 dmac_ch = dmac ? (addr - IO_DMACA0) / 8 : 0;
+		const bool was_enabled = dmac && (m_io[IO_DMACA0 + 8 * dmac_ch] & 0x80);
 		for (u32 i = 0; i < n; i++)
 			IOWrite8(addr + i, static_cast<u8>(value >> (8 * (n - 1 - i))));
+		if (dmac && !was_enabled && (m_io[IO_DMACA0 + 8 * dmac_ch] & 0x80))
+		{
+			const u8* r = &m_io[IO_DMACA0 + 8 * dmac_ch];
+			DVRP_DEVLOG("DVRP: DMAC{} start: A={:08x} B={:08x} DA={:08x} device {:02x}", dmac_ch, LoadBE32(r),
+				LoadBE32(r + 4), m_dma_addr[dmac_ch * 2 + 1], ExtRegByte(0x010100B0 + 0x20 * dmac_ch));
+		}
 		// After the whole access: a word write to DMACA sets DENB in its first byte and DTC in the last ones.
 		if (addr + n > IO_DMACA0 && addr < IO_DMACR + 4)
 		{
@@ -565,7 +562,10 @@ namespace DVRP
 		for (u32 ch = 0; ch < 5; ch++)
 			changed |= RunDmacChannel(ch);
 		if (changed)
+		{
 			UpdateInterrupts();
+			UpdateAtaIrq();
+		}
 	}
 
 	// Only what the firmware uses for the host data: channel 0 or 1 started by the DREQ pin (from the host ASIC),
@@ -590,6 +590,17 @@ namespace DVRP
 			return false;
 		}
 
+		// The host ASIC connects the DREQ of the channel to a device, low bits of its register at 0x010100B0 (ch 0)
+		// or 0x010100D0 (ch 1): 0 the host interface, 2 the HDD. Others aren't known.
+		const u32 device = ExtRegByte(0x010100B0 + 0x20 * ch) & 0x0F;
+		if (device != 0 && device != 2)
+		{
+			const u64 key = (static_cast<u64>(ch) << 32) | 0xD4AD0000u | device;
+			if (m_unknown_seen[key]++ == 0)
+				DVRP_LOG("DVRP: DMAC{} with device {} not emulated", ch, device);
+			return false;
+		}
+
 		const u32 unit = 1u << ((b >> 26) & 3); // WS: byte, half-word, word
 		const u32 blk = ((a >> 16) & 0xF) ? ((a >> 16) & 0xF) : 16;
 		const u32 block_bytes = blk * unit;
@@ -599,26 +610,50 @@ namespace DVRP
 		std::deque<u8>& fifo = (type == 2) ? m_host.to_fr : m_host.to_iop;
 
 		bool moved = false;
+		std::vector<u8> block(block_bytes);
 		while (dtc > 0)
 		{
-			if (type == 2 && fifo.size() < block_bytes)
-				break;
 			// The data keeps its byte order: a string from the IOP reads the same on the DVRP.
+			if (type == 2)
+			{
+				if (device == 2)
+				{
+					if (m_ata.DmaAvailable() < block_bytes)
+						break;
+					m_ata.DmaRead(block.data(), block_bytes);
+				}
+				else
+				{
+					if (fifo.size() < block_bytes)
+						break;
+					std::copy(fifo.begin(), fifo.begin() + block_bytes, block.begin());
+					fifo.erase(fifo.begin(), fifo.begin() + block_bytes);
+				}
+			}
+			else if (device == 2 ? (m_ata.DmaSpace() < block_bytes) : (fifo.size() >= m_host.iop_wants))
+			{
+				break;
+			}
+
+			u32 pos = 0;
 			for (u32 i = 0; i < blk; i++)
 			{
-				for (u32 j = 0; j < unit; j++)
+				for (u32 j = 0; j < unit; j++, pos++)
 				{
 					if (type == 2)
-					{
-						Write8(mem + j, fifo.front());
-						fifo.pop_front();
-					}
+						Write8(mem + j, block[pos]);
 					else
-					{
-						fifo.push_back(Read8(mem + j));
-					}
+						block[pos] = Read8(mem + j);
 				}
 				mem += step;
+			}
+
+			if (type == 1)
+			{
+				if (device == 2)
+					m_ata.DmaWrite(block.data(), block_bytes);
+				else
+					fifo.insert(fifo.end(), block.begin(), block.end());
 			}
 			dtc--;
 			moved = true;
@@ -629,7 +664,7 @@ namespace DVRP
 		a = (a & 0xFFFF0000u) | (dtc & 0xFFFF);
 		if (dtc == 0)
 		{
-			DVRP_DEVLOG("DVRP: DMAC{} done, {} to {:08x}", ch, (type == 2) ? "IOP" : "DVRP", mem);
+			DVRP_DEVLOG("DVRP: DMAC{} done, {} {} {:08x}", ch, (device == 2) ? "HDD" : "IOP", (type == 2) ? "to" : "from", mem);
 			a &= ~DMACA_DENB;
 			b = (b & ~(7u << 16)) | (DSS_END << 16);
 		}
@@ -653,11 +688,19 @@ namespace DVRP
 
 	void Board::HostDmaRead(u8* data, u32 size)
 	{
+		m_host.iop_wants = size;
 		RunDmac();
+		m_host.iop_wants = 0;
 		std::deque<u8>& fifo = m_host.to_iop;
 		const u32 n = std::min<u32>(size, static_cast<u32>(fifo.size()));
 		std::copy(fifo.begin(), fifo.begin() + n, data);
 		fifo.erase(fifo.begin(), fifo.begin() + n);
+		{
+			std::string hex;
+			for (u32 i = 0; i < n && i < 32; i++)
+				hex += fmt::format("{:02x}{}", data[i], (i % 4 == 3) ? " " : "");
+			DVRP_DEVLOG("DVRP: DMA to the IOP, {} bytes: {}", n, hex);
+		}
 		if (n < size)
 		{
 			DVRP_LOG("DVRP: DMA read of {} bytes, only {} available", size, n);
@@ -757,13 +800,44 @@ namespace DVRP
 		HOST_ASIC_READY = 0xA0,
 		HOST_ASIC_STAT = 0xA4,
 		HOST_ASIC_MASK = 0xA8,
+		HOST_ATA = 0x140, // ATA task file, 4 bytes per register, 0x160 alternate status / device control
+		HOST_ATA_END = 0x164,
+		HOST_ATA_RESET = 0x178, // bit 7: reset of the drive (needs proper testing), bit 1: DMA direction
+		HOST_ASIC_ATA_IRQ = 0x10, // bits of HOST_ASIC_STAT
+		HOST_ASIC_ATA_DMARQ = 0x20, // the firmware starts the DMAC after it (needs proper testing)
 	};
+
+	u8 Board::ExtRegByte(u32 addr) const
+	{
+		const auto it = m_ext_regs.find(addr);
+		return (it != m_ext_regs.end()) ? it->second : 0;
+	}
+
+	void Board::UpdateAtaIrq()
+	{
+		const bool irq = m_ata.Irq();
+		const bool dmarq = m_ata.DmaRequest();
+		if ((irq && !m_ata_irq) || (dmarq && !m_ata_dmarq))
+		{
+			m_host.asic_stat |= (irq && !m_ata_irq ? HOST_ASIC_ATA_IRQ : 0) | (dmarq && !m_ata_dmarq ? HOST_ASIC_ATA_DMARQ : 0);
+			UpdateAsicIrq();
+		}
+		m_ata_irq = irq;
+		m_ata_dmarq = dmarq;
+	}
 
 	bool Board::HostAsicRead(u32 addr, Width w, u32* value)
 	{
-		if (addr - HOST_ASIC >= 0x100)
+		if (addr - HOST_ASIC >= 0x200)
 			return false;
 		const u32 off = addr - HOST_ASIC;
+		if (off >= HOST_ATA && off < HOST_ATA_END && (w != Width::Byte || (off & 3) == 1))
+		{
+			const u16 v = m_ata.Read((off - HOST_ATA) / 4);
+			UpdateAtaIrq();
+			*value = (w == Width::Word) ? (static_cast<u32>(v) << 16) : (w == Width::Byte) ? (v & 0xFF) : v;
+			return true;
+		}
 		Host& h = m_host;
 		u32 v;
 		switch (off)
@@ -784,7 +858,10 @@ namespace DVRP
 				v = ((n & 0x3F) << 2) | (n >= HOST_FIFO_SIZE ? 1 : 0);
 				break;
 			}
-			case HOST_RET_CTRL: v = 0x0002; break; // bit 1: the IOP can take a reply (needs proper testing)
+			case HOST_RET_CTRL:
+				// Bit 1: the IOP can take a reply, it has acknowledged the last one (needs proper testing).
+				v = (h.intr_stat & 0x1E) ? 0 : 0x0002;
+				break;
 			case HOST_STATUS:
 			case HOST_STATUS + 4:
 			case HOST_STATUS + 8:
@@ -806,20 +883,34 @@ namespace DVRP
 
 	bool Board::HostAsicWrite(u32 addr, u32 value, Width w)
 	{
-		if (addr - HOST_ASIC >= 0x100)
+		if (addr - HOST_ASIC >= 0x200)
 			return false;
 		const u32 off = addr - HOST_ASIC;
+		if (off >= HOST_ATA && off < HOST_ATA_END && (w != Width::Byte || (off & 3) == 1))
+		{
+			m_ata.Write((off - HOST_ATA) / 4, static_cast<u16>((w == Width::Word) ? (value >> 16) : value));
+			RunDmac();
+			UpdateAtaIrq();
+			return true;
+		}
+		if (off == HOST_ATA_RESET && w == Width::Byte && (value & 0x80))
+		{
+			m_ata.Reset();
+			UpdateAtaIrq();
+			return false; // also kept as a plain register
+		}
 		Host& h = m_host;
 		const u16 v16 = static_cast<u16>((w == Width::Word) ? (value >> 16) : value);
 		switch (off)
 		{
 			case HOST_INTR:
-				if (v16 & 0x6)
+				if (v16 & 0x1E)
 				{
 					std::string data;
 					for (const u16 r : h.ret)
 						data += fmt::format(" {:04x}", r);
-					DVRP_DEVLOG("DVRP: {} {:04x}:{}", (v16 & 4) ? "done" : "ack", h.cause, data);
+					DVRP_DEVLOG("DVRP: {} {:04x}:{}", (v16 & 4) ? "done" : (v16 & 2) ? "ack" : (v16 & 8) ? "DMA ack" : "DMA end",
+						h.cause, data);
 				}
 				h.intr_stat |= v16;
 				UpdateHostIrq();
@@ -897,7 +988,9 @@ namespace DVRP
 			case 0x120:
 			case 0x122:
 			{
+				m_host.iop_wants = 2;
 				RunDmac();
+				m_host.iop_wants = 0;
 				u16 v = 0;
 				for (u32 i = 0; i < 2 && !h.to_iop.empty(); i++)
 				{

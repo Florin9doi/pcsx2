@@ -1028,6 +1028,9 @@
     <ClCompile Include="DEV9\DVRP\DVRP.cpp">
       <Filter>System\Ps2\DEV9</Filter>
     </ClCompile>
+    <ClCompile Include="DEV9\DVRP\DVRPAta.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
     <ClCompile Include="DEV9\DVRP\DVRPBoard.cpp">
       <Filter>System\Ps2\DEV9</Filter>
     </ClCompile>
@@ -1979,7 +1982,13 @@
     <ClInclude Include="DEV9\DVRP\DVRP.h">
       <Filter>System\Ps2\DEV9</Filter>
     </ClInclude>
+    <ClInclude Include="DEV9\DVRP\DVRPAta.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
     <ClInclude Include="DEV9\DVRP\DVRPBoard.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\DVRP\DVRPLog.h">
       <Filter>System\Ps2\DEV9</Filter>
     </ClInclude>
     <ClInclude Include="DEV9\DVRP\FRCpu.h">

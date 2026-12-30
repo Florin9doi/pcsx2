@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "DVRPAta.h"
 #include "FRCpu.h"
 
 #include <array>
@@ -76,6 +77,9 @@ namespace DVRP
 		void HostDmaWrite(const u8* data, u32 size);
 		void HostDmaRead(u8* data, u32 size);
 
+		// The HDD, shared with the IOP.
+		Ata& GetAta() { return m_ata; }
+
 		u8* GetSDRAM() { return m_sdram.get(); }
 		u8* GetFlash() { return m_flash.get(); }
 
@@ -100,6 +104,8 @@ namespace DVRP
 		bool HostAsicWrite(u32 addr, u32 value, Width w);
 		void UpdateHostIrq();
 		void UpdateAsicIrq();
+		void UpdateAtaIrq();
+		u8 ExtRegByte(u32 addr) const;
 		u16 FlashRead(u32 offset);
 		void FlashWrite(u32 offset, u16 value);
 
@@ -160,7 +166,12 @@ namespace DVRP
 			u16 pio_low = 0; // 0x120, the low half of a word for the FIFO
 			std::deque<u8> to_fr; // data from the IOP, taken by a DMAC channel
 			std::deque<u8> to_iop; // data for the IOP, put there by a DMAC channel
+			u32 iop_wants = 0; // bytes the IOP is reading: a DMAC channel to the IOP only runs while it reads
 		} m_host;
+
+		Ata m_ata;
+		bool m_ata_irq = false;
+		bool m_ata_dmarq = false;
 
 		// Registers of devices that aren't emulated: they read back what was written (byte granular).
 		std::map<u32, u8> m_ext_regs;

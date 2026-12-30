@@ -4,6 +4,7 @@
 #include "DVRP.h"
 #include "DVRPBoard.h"
 
+#include "DEV9/ATA/ATA.h"
 #include "DEV9/DEV9.h"
 #include "R3000A.h"
 #include "ps2/BiosTools.h"
@@ -12,7 +13,11 @@
 #include "common/FileSystem.h"
 #include "common/Path.h"
 
+#include <algorithm>
+#include <array>
+#include <cstring>
 #include <memory>
+#include <unordered_map>
 
 namespace DVRP
 {
@@ -31,6 +36,87 @@ namespace DVRP
 			_DEV9irq(DVRP_INTR_INTRQ, 1);
 		else
 			dev9.irqcause &= ~DVRP_INTR_INTRQ;
+	}
+
+	// The HDD of the DVRP is the drive of DEV9's ATA.
+	static ATA* SharedDrive()
+	{
+		return (EmuConfig.DEV9.HddEnable && dev9.ata) ? dev9.ata : nullptr;
+	}
+
+	// The drives of the PSX are larger than 40 GB: LBA28 reports the PS2 area (40 GB, DEV9's ATA caps it), LBA48 the
+	// whole drive, with the partitions of the DVRP above the PS2 area. Images often end before the whole drive, the
+	// sectors past their end are kept in memory only (zeros until written).
+	// Needs proper testing: 2^28 sectors assumed, the partitions of the v2 image end just below.
+	static constexpr u64 DRIVE_SECTORS = 1ull << 28;
+	static std::unordered_map<u64, std::array<u8, 512>> s_beyond_image;
+	static bool s_beyond_warned = false;
+
+	static bool DiskRead(void*, u64 lba, u32 count, u8* buffer)
+	{
+		ATA* const ata = SharedDrive();
+		if (!ata)
+			return false;
+		const u64 image = ata->GetImageSectors();
+		const u32 in_image = (lba < image) ? static_cast<u32>(std::min<u64>(count, image - lba)) : 0;
+		if (in_image && !ata->SharedReadSectors(lba, in_image, buffer))
+			return false;
+		for (u32 i = in_image; i < count; i++)
+		{
+			const auto it = s_beyond_image.find(lba + i);
+			if (it != s_beyond_image.end())
+				std::memcpy(buffer + i * 512, it->second.data(), 512);
+			else
+				std::memset(buffer + i * 512, 0, 512);
+		}
+		return true;
+	}
+
+	static bool DiskWrite(void*, u64 lba, u32 count, const u8* buffer)
+	{
+		ATA* const ata = SharedDrive();
+		if (!ata)
+			return false;
+		const u64 image = ata->GetImageSectors();
+		const u32 in_image = (lba < image) ? static_cast<u32>(std::min<u64>(count, image - lba)) : 0;
+		if (in_image && !ata->SharedWriteSectors(lba, in_image, buffer))
+			return false;
+		if (in_image < count && !s_beyond_warned)
+		{
+			s_beyond_warned = true;
+			Console.Warning("DVRP: write past the end of the HDD image (sector %llu), it is kept until shutdown only.",
+				static_cast<unsigned long long>(lba + in_image));
+		}
+		for (u32 i = in_image; i < count; i++)
+			std::memcpy(s_beyond_image[lba + i].data(), buffer + i * 512, 512);
+		return true;
+	}
+
+	static const u8* DiskIdentify(void*)
+	{
+		static u8 data[512];
+		std::memcpy(data, dev9.ata->GetIdentifyData(), sizeof(data));
+		const u64 sectors = std::max<u64>(dev9.ata->GetImageSectors(), DRIVE_SECTORS);
+		auto word = [](int i) { return static_cast<u16>(data[i * 2] | (data[i * 2 + 1] << 8)); };
+		auto set_word = [](int i, u16 v) {
+			data[i * 2] = static_cast<u8>(v);
+			data[i * 2 + 1] = static_cast<u8>(v >> 8);
+		};
+		set_word(83, static_cast<u16>(word(83) | (1 << 10)));
+		set_word(86, static_cast<u16>(word(86) | (1 << 10)));
+		for (int i = 0; i < 4; i++)
+			set_word(100 + i, static_cast<u16>(sectors >> (16 * i)));
+		u8 sum = 0xA5;
+		for (int i = 0; i < 510; i++)
+			sum += data[i];
+		data[510] = 0xA5;
+		data[511] = static_cast<u8>(-sum);
+		return data;
+	}
+
+	static const u8* DiskSceIdentify(void*)
+	{
+		return dev9.ata->GetSceSecurityData();
 	}
 
 	void Open()
@@ -62,6 +148,19 @@ namespace DVRP
 			return;
 		}
 		board->host_irq = &HostIrq;
+		if (SharedDrive())
+		{
+			Ata::Disk& disk = board->GetAta().disk;
+			disk.read = &DiskRead;
+			disk.write = &DiskWrite;
+			disk.identify = &DiskIdentify;
+			disk.sce_identify = &DiskSceIdentify;
+			board->GetAta().Reset();
+		}
+		else
+		{
+			Console.Warning("DVRP: no HDD, the DVRP will not find its partitions.");
+		}
 		board->log_unknown = false;
 #ifdef PCSX2_DEVBUILD
 		board->log_unknown = true;
@@ -75,6 +174,8 @@ namespace DVRP
 	void Close()
 	{
 		s_board.reset();
+		s_beyond_image.clear();
+		s_beyond_warned = false;
 	}
 
 	bool IsActive()

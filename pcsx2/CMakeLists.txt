@@ -352,6 +352,7 @@ set(pcsx2DEV9Sources
 	DEV9/Sessions/UDP_Session/UDP_FixedPort.cpp
 	DEV9/Sessions/UDP_Session/UDP_Session.cpp
 	DEV9/DVRP/DVRP.cpp
+	DEV9/DVRP/DVRPAta.cpp
 	DEV9/DVRP/DVRPBoard.cpp
 	DEV9/DVRP/FRCpu.cpp
 	DEV9/DVRP/FRDisasm.cpp
@@ -370,7 +371,9 @@ set(pcsx2DEV9Headers
 	DEV9/ATA/HddCreate.h
 	DEV9/DEV9.h
 	DEV9/DVRP/DVRP.h
+	DEV9/DVRP/DVRPAta.h
 	DEV9/DVRP/DVRPBoard.h
+	DEV9/DVRP/DVRPLog.h
 	DEV9/DVRP/FRCpu.h
 	DEV9/DVRP/FRDisasm.h
 	DEV9/InternalServers/DHCP_Logger.h

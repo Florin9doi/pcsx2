@@ -301,6 +301,7 @@
     <ClCompile Include="DEV9\Sessions\UDP_Session\UDP_FixedPort.cpp" />
     <ClCompile Include="DEV9\Sessions\UDP_Session\UDP_Session.cpp" />
     <ClCompile Include="DEV9\DVRP\DVRP.cpp" />
+    <ClCompile Include="DEV9\DVRP\DVRPAta.cpp" />
     <ClCompile Include="DEV9\DVRP\DVRPBoard.cpp" />
     <ClCompile Include="DEV9\DVRP\FRCpu.cpp" />
     <ClCompile Include="DEV9\DVRP\FRDisasm.cpp" />
@@ -827,7 +828,9 @@
     <ClInclude Include="DEV9\ATA\HddCreate.h" />
     <ClInclude Include="DEV9\DEV9.h" />
     <ClInclude Include="DEV9\DVRP\DVRP.h" />
+    <ClInclude Include="DEV9\DVRP\DVRPAta.h" />
     <ClInclude Include="DEV9\DVRP\DVRPBoard.h" />
+    <ClInclude Include="DEV9\DVRP\DVRPLog.h" />
     <ClInclude Include="DEV9\DVRP\FRCpu.h" />
     <ClInclude Include="DEV9\DVRP\FRDisasm.h" />
     <ClInclude Include="DEV9\InternalServers\DHCP_Logger.h" />
