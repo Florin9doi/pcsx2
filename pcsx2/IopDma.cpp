@@ -159,12 +159,15 @@ void psxDma8(u32 madr, u32 bcr, u32 chcr)
 		case 0x01000201: //cpu to dev9 transfer
 			PSXDMA_LOG("*** DMA 8 - DEV9 mem2dev9 *** %lx addr = %lx size = %lx", chcr, madr, bcr);
 			DEV9writeDMA8Mem((u32*)iopPhysMem(madr), size * 4);
+			HW_DMA8_MADR = madr + size * 4;
 			break;
 
 		case 0x01000200: //dev9 to cpu transfer
 			PSXDMA_LOG("*** DMA 8 - DEV9 dev9mem *** %lx addr = %lx size = %lx", chcr, madr, bcr);
 			DEV9readDMA8Mem((u32*)iopPhysMem(madr), size * 4);
 			psxCpu->Clear(madr, size);
+			// MADR follows the transfer, PS2 Linux relies on it.
+			HW_DMA8_MADR = madr + size * 4;
 			break;
 
 		default:
