@@ -152,6 +152,10 @@ void ControllerBindingWidget::onTypeChanged()
 	{
 		m_bindings_widget = new ControllerBindingWidget_Lightgun(this);
 	}
+	else if (cinfo->type == Pad::ControllerType::DVDRemoteControl)
+	{
+		m_bindings_widget = new ControllerBindingWidget_DVDRemoteControl(this);
+	}
 	else
 	{
 		m_bindings_widget = new ControllerBindingWidget_Base(this);
@@ -1000,6 +1004,20 @@ QIcon ControllerBindingWidget_Negcon::getIcon() const
 ControllerBindingWidget_Base* ControllerBindingWidget_Negcon::createInstance(ControllerBindingWidget* parent)
 {
 	return new ControllerBindingWidget_Negcon(parent);
+}
+
+ControllerBindingWidget_DVDRemoteControl::ControllerBindingWidget_DVDRemoteControl(ControllerBindingWidget* parent)
+	: ControllerBindingWidget_Base(parent)
+{
+	m_ui.setupUi(this);
+	initBindingWidgets();
+}
+
+ControllerBindingWidget_DVDRemoteControl::~ControllerBindingWidget_DVDRemoteControl() = default;
+
+QIcon ControllerBindingWidget_DVDRemoteControl::getIcon() const
+{
+	return QIcon::fromTheme("dvd-remote");
 }
 
 ControllerBindingWidget_Lightgun::ControllerBindingWidget_Lightgun(ControllerBindingWidget* parent)

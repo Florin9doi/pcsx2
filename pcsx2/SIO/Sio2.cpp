@@ -10,6 +10,7 @@
 #include "SIO/Multitap/MultitapProtocol.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
+#include "SIO/Pad/PadDVDRemoteControl.h"
 #include "SIO/Pad/PadIMode.h"
 #include "SIO/Sio.h"
 #include "SIO/Sio2.h"
@@ -271,6 +272,26 @@ void Sio2::Multitap()
 
 void Sio2::Infrared()
 {
+	PadBase* pad = Pad::GetPad(port, g_MultitapArr.at(port).GetPadSlot());
+	const bool is_remote = (pad->GetType() == Pad::ControllerType::DVDRemoteControl);
+	if (is_remote && !pad->ejectTicks)
+	{
+		SetCmdStat(CmdStat::CONNECTED);
+		g_Sio2FifoOut.push_back(0xff);
+		pad->SoftReset();
+
+		while (!g_Sio2FifoIn.empty())
+		{
+			g_Sio2FifoOut.push_back(static_cast<PadDVDRemoteControl*>(pad)->SendInfraredCommandByte(g_Sio2FifoIn.front()));
+			g_Sio2FifoIn.pop_front();
+		}
+		return;
+	}
+
+	// The driver of the remote control doesn't poll the pads.
+	if (is_remote && pad->ejectTicks)
+		pad->ejectTicks--;
+
 	SetCmdStat(CmdStat::DISCONNECTED);
 
 	g_Sio2FifoIn.pop_front();

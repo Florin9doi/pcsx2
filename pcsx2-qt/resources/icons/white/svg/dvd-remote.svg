@@ -1,0 +1,19 @@
+<svg 
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 100 100" >
+  <g>
+    <circle fill="white" cx="35" cy="70" r="6" />
+    <circle fill="white" cx="50" cy="50" r="6" />
+    <circle fill="white" cx="65" cy="30" r="6" />
+    <path
+      fill="none"
+      stroke="white"
+      stroke-width="8"
+      stroke-linejoin="round"
+      d="m 55 10
+         l 35,15
+         L 45,90
+         l -35,-15
+         z" />
+  </g>
+</svg>

@@ -5,6 +5,7 @@
 #include "Input/InputManager.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
+#include "SIO/Pad/PadDVDRemoteControl.h"
 #include "SIO/Pad/PadGuitar.h"
 #include "SIO/Pad/PadIMode.h"
 #include "SIO/Pad/PadJogcon.h"
@@ -282,6 +283,7 @@ static const Pad::ControllerInfo* s_controller_info[] = {
 	&PadIMode::ControllerInfo,
 	&PadGunCon::ControllerInfo,
 	&PadHyperBlaster::ControllerInfo,
+	&PadDVDRemoteControl::ControllerInfo,
 };
 
 const Pad::ControllerInfo* Pad::GetControllerInfo(Pad::ControllerType type)
@@ -539,6 +541,9 @@ PadBase* Pad::CreatePad(u8 unifiedSlot, ControllerType controllerType, size_t ej
 			break;
 		case ControllerType::HyperBlaster:
 			s_controllers[unifiedSlot] = std::make_unique<PadHyperBlaster>(unifiedSlot, ejectTicks);
+			break;
+		case ControllerType::DVDRemoteControl:
+			s_controllers[unifiedSlot] = std::make_unique<PadDVDRemoteControl>(unifiedSlot, ejectTicks);
 			break;
 		default:
 			s_controllers[unifiedSlot] = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);

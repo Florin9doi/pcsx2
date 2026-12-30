@@ -8,6 +8,7 @@
 #include "CDVD/IsoFileFormats.h"
 #include "GS.h"
 #include "SIO/Sio.h"
+#include "SIO/Pad/PadDVDRemoteControl.h"
 #include "Elfheader.h"
 #include "ps2/BiosTools.h"
 #include "Recording/InputRecording.h"
@@ -3901,8 +3902,19 @@ static void cdvdWrite16(u8 rt) // SCOMMAND
 				//			break;
 
 			case 0x1E: // sceRemote2Read (0:5) - // 00 14 AA BB CC -> remote key code, supported by mecha 3.9
+				if (const PadDVDRemoteControl* remote = PadDVDRemoteControl::Find())
+				{
+					// The version of the mechacon isn't checked, it's often an old one together with a slim BIOS.
+					const PadDVDRemoteControl::InfraredData ir = remote->GetInfraredData();
+					SetSCMDResultSize(5);
+					cdvd.SCMDResultBuff[0] = 0x00;
+					cdvd.SCMDResultBuff[1] = 0x14;
+					cdvd.SCMDResultBuff[2] = ir.code[0];
+					cdvd.SCMDResultBuff[3] = ir.code[1];
+					cdvd.SCMDResultBuff[4] = ir.code[2];
+				}
 				// mechacon prior to v3.9 doesnt support sircs control
-				if ((temp_mechaver[1] > 4) || ((temp_mechaver[1] == 3) && (temp_mechaver[2] == 9)))
+				else if ((temp_mechaver[1] > 4) || ((temp_mechaver[1] == 3) && (temp_mechaver[2] == 9)))
 				{
 					SetSCMDResultSize(5);
 					cdvd.SCMDResultBuff[0] = 0x00;
@@ -3918,13 +3930,15 @@ static void cdvdWrite16(u8 rt) // SCOMMAND
 				}
 				break;
 
-				//		case 0x1F: // sceRemote2_7 (2:1) - cdvdman_call117
-				//			break;
+			case 0x1F: // sceRemote2_7 (2:1) - cdvdman_call117
+				SetSCMDResultSize(1);
+				cdvd.SCMDResultBuff[0] = (temp_mechaver[1] >= 5 || PadDVDRemoteControl::Find()) ? 0x00 : 0x80;
+				break;
 
 			case 0x20: // sceRemote2_6 (0:3)	// 00 01 00
 				SetSCMDResultSize(3);
 				// mechacon prior to v5 doesnt support sircs control
-				if (temp_mechaver[1] < 5)
+				if (temp_mechaver[1] < 5 && !PadDVDRemoteControl::Find())
 				{
 					SetSCMDResultSize(1);
 					cdvd.SCMDResultBuff[0] = 0x80;

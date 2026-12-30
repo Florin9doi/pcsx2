@@ -467,6 +467,7 @@
     <ClCompile Include="SIO\IMode\IModeTransport.cpp" />
     <ClCompile Include="SIO\Pad\PadIMode.cpp" />
     <ClCompile Include="SIO\Pad\PadLightgun.cpp" />
+    <ClCompile Include="SIO\Pad\PadDVDRemoteControl.cpp" />
     <ClCompile Include="SIO\Sio.cpp" />
     <ClCompile Include="SIO\Sio0.cpp" />
     <ClCompile Include="SIO\Sio2.cpp" />
@@ -973,6 +974,7 @@
     <ClInclude Include="SIO\IMode\IModeTransport.h" />
     <ClInclude Include="SIO\Pad\PadIMode.h" />
     <ClInclude Include="SIO\Pad\PadLightgun.h" />
+    <ClInclude Include="SIO\Pad\PadDVDRemoteControl.h" />
     <ClInclude Include="SIO\Pad\PadTypes.h" />
     <ClInclude Include="SIO\Sio.h" />
     <ClInclude Include="SIO\Sio0.h" />

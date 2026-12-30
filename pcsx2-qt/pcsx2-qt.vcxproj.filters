@@ -649,6 +649,9 @@
     <QtUi Include="Settings\ControllerBindingWidget_Jogcon.ui">
       <Filter>Settings</Filter>
     </QtUi>
+    <QtUi Include="Settings\ControllerBindingWidget_DVDRemoteControl.ui">
+      <Filter>Settings</Filter>
+    </QtUi>
     <QtUi Include="Settings\ControllerBindingWidget_Negcon.ui">
       <Filter>Settings</Filter>
     </QtUi>

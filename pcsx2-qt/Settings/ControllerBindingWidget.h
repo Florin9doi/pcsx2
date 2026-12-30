@@ -11,6 +11,7 @@
 
 #include "ui_ControllerBindingWidget.h"
 #include "ui_ControllerBindingWidget_DualShock2.h"
+#include "ui_ControllerBindingWidget_DVDRemoteControl.h"
 #include "ui_ControllerBindingWidget_Guitar.h"
 #include "ui_ControllerBindingWidget_Jogcon.h"
 #include "ui_ControllerBindingWidget_Negcon.h"
@@ -232,6 +233,20 @@ public:
 
 private:
 	Ui::ControllerBindingWidget_Negcon m_ui;
+};
+
+class ControllerBindingWidget_DVDRemoteControl final : public ControllerBindingWidget_Base
+{
+	Q_OBJECT
+
+public:
+	ControllerBindingWidget_DVDRemoteControl(ControllerBindingWidget* parent);
+	~ControllerBindingWidget_DVDRemoteControl();
+
+	QIcon getIcon() const override;
+
+private:
+	Ui::ControllerBindingWidget_DVDRemoteControl m_ui;
 };
 
 /// Both light guns of the controller port. The widgets are created from the list of bindings.

@@ -71,6 +71,7 @@ namespace Pad
 		IMode,
 		GunCon,
 		HyperBlaster,
+		DVDRemoteControl,
 		Count
 	};
 
