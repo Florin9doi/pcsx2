@@ -218,7 +218,7 @@ namespace ConsoleModels
 
 	bool IsMechaCpuEmulated(MechaCpu cpu)
 	{
-		return cpu == Dragon;
+		return cpu == Dragon || cpu == SPC970;
 	}
 
 	MechaCpu GetMechaCpu(const MechaFirmware& fw)
@@ -320,21 +320,36 @@ namespace ConsoleModels
 		return ret;
 	}
 
-	std::string FindAutoMechaFirmware(const Model& model, const std::string& directory)
+	const MechaFirmwareFile* PickAutoMechaFirmware(const Model& model, const std::vector<MechaFirmwareFile>& files, u32 region)
 	{
-		std::string best;
+		// "3.06_2" -> 2, builds without a region suffix count as a match.
+		const auto region_matches = [region](std::string_view version) {
+			const std::string_view::size_type pos = version.find('_');
+			return pos == std::string_view::npos || StringUtil::FromChars<u32>(version.substr(pos + 1)) == region;
+		};
+		const MechaFirmwareFile* best = nullptr;
 		u32 best_version = 0;
-		for (const MechaFirmwareFile& f : FindMechaFirmwares(directory))
+		bool best_region = false;
+		for (const MechaFirmwareFile& f : files)
 		{
 			if (!f.info || !IsMechaCpuEmulated(f.cpu) || !IsMechaFirmwareCompatible(model, *f.info))
 				continue;
 			const u32 version = GetMechaVersionNumber(f.info->version);
-			if (best.empty() || version > best_version)
+			const bool same_region = region_matches(f.info->version);
+			if (!best || version > best_version || (version == best_version && same_region && !best_region))
 			{
-				best = f.path;
+				best = &f;
 				best_version = version;
+				best_region = same_region;
 			}
 		}
 		return best;
+	}
+
+	std::string FindAutoMechaFirmware(const Model& model, const std::string& directory, u32 region)
+	{
+		const std::vector<MechaFirmwareFile> files = FindMechaFirmwares(directory);
+		const MechaFirmwareFile* best = PickAutoMechaFirmware(model, files, region);
+		return best ? best->path : std::string();
 	}
 } // namespace ConsoleModels

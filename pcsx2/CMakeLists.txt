@@ -260,8 +260,11 @@ set(pcsx2CDVDSources
 	CDVD/GzippedFileReader.cpp
 	CDVD/ThreadedFileReader.cpp
 	CDVD/Mecha/ARM7.cpp
+	CDVD/Mecha/CXP.cpp
 	CDVD/Mecha/Dragon.cpp
 	CDVD/Mecha/MechaLLE.cpp
+	CDVD/Mecha/RTCEEPROM.cpp
+	CDVD/Mecha/SPC970.cpp
 	)
 
 # CDVD headers
@@ -272,8 +275,12 @@ set(pcsx2CDVDHeaders
 	CDVD/CDVD.h
 	CDVD/CDVD_internal.h
 	CDVD/Mecha/ARM7.h
+	CDVD/Mecha/CXP.h
 	CDVD/Mecha/Dragon.h
+	CDVD/Mecha/MechaBoard.h
 	CDVD/Mecha/MechaLLE.h
+	CDVD/Mecha/RTCEEPROM.h
+	CDVD/Mecha/SPC970.h
 	CDVD/CDVDdiscReader.h
 	CDVD/ChdFileReader.h
 	CDVD/CueFileReader.h

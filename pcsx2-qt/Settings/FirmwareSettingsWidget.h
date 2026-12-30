@@ -42,6 +42,7 @@ private:
 		std::string description;
 		std::string romver;
 		u32 version;
+		u32 region; // like BiosRegion
 		const ConsoleModels::Model* model;
 	};
 	struct DirFile

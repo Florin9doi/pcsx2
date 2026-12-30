@@ -46,7 +46,7 @@ namespace ConsoleModels
 
 	enum class MechaCpu : u8
 	{
-		SPC970, // CXP10xxxx, firmware 1.xx-3.xx, one build per region. Not emulated.
+		SPC970, // CXP10xxxx, firmware 1.xx-3.xx, one build per region, runs in MechaLLE (CXP).
 		Dragon, // CXR7xxxxx, firmware 5.xx/6.xx, runs in MechaLLE.
 	};
 
@@ -102,8 +102,11 @@ namespace ConsoleModels
 	};
 	// All files in `directory` (not its subfolders) which look like MechaCon firmware dumps.
 	std::vector<MechaFirmwareFile> FindMechaFirmwares(const std::string& directory);
-	// The newest firmware in `directory` which belongs to `model` and can be emulated. Empty if there is none.
-	std::string FindAutoMechaFirmware(const Model& model, const std::string& directory);
+	// The newest firmware in `files` which belongs to `model` and can be emulated. Of equal versions the build for
+	// `region` (numbered like BiosRegion and the region byte of S 03:00) wins. nullptr if there is none.
+	const MechaFirmwareFile* PickAutoMechaFirmware(const Model& model, const std::vector<MechaFirmwareFile>& files, u32 region);
+	// The same for the files in `directory`. Empty if there is none.
+	std::string FindAutoMechaFirmware(const Model& model, const std::string& directory, u32 region);
 
 	// Major and minor version of a firmware version string, for sorting.
 	u32 GetMechaVersionNumber(std::string_view version);

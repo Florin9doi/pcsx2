@@ -5,13 +5,14 @@
 
 #include "common/Pcsx2Types.h"
 
-// Runs the S-commands of the CDVD on a dump of the MechaCon firmware (Dragon, 5.xx/6.xx) when one is set in
-// [Security] MechaconFirmwareFile. The drive (N-commands, sectors, tray) and the S-commands which depend on it stay
-// in the high level code of CDVD.cpp.
+// Runs the S-commands of the CDVD on a dump of the MechaCon firmware (SPC970 1.xx-3.xx or Dragon 5.xx/6.xx) when
+// one is set in [Security] MechaconFirmwareFile. The drive (N-commands, sectors, tray) and the S-commands which
+// depend on it stay in the high level code of CDVD.cpp.
 namespace MechaLLE
 {
 	// Loads the firmware, takes the EEPROM from `nvram` (1 KB) and powers the MechaCon on. `eks` is the encrypted
-	// key store (0x200 halfwords). Returns false (and stays inactive) when there is no usable firmware.
+	// key store (0x200 halfwords), only the Dragon needs it. Returns false (and stays inactive) when there is no
+	// usable firmware.
 	bool Open(u8* nvram, const u16* eks, bool psx, u32 bios_region);
 	void Close();
 	bool IsActive();

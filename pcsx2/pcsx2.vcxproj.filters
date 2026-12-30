@@ -710,6 +710,15 @@
     <ClCompile Include="CDVD\Mecha\MechaLLE.cpp">
       <Filter>System\Ps2\Iop\CDVD</Filter>
     </ClCompile>
+    <ClCompile Include="CDVD\Mecha\CXP.cpp">
+      <Filter>System\Ps2\Iop\CDVD</Filter>
+    </ClCompile>
+    <ClCompile Include="CDVD\Mecha\RTCEEPROM.cpp">
+      <Filter>System\Ps2\Iop\CDVD</Filter>
+    </ClCompile>
+    <ClCompile Include="CDVD\Mecha\SPC970.cpp">
+      <Filter>System\Ps2\Iop\CDVD</Filter>
+    </ClCompile>
     <ClCompile Include="CDVD\CDVDcommon.cpp">
       <Filter>System\Ps2\Iop\CDVD</Filter>
     </ClCompile>
@@ -1827,6 +1836,18 @@
       <Filter>System\Ps2\Iop\CDVD</Filter>
     </ClInclude>
     <ClInclude Include="CDVD\Mecha\MechaLLE.h">
+      <Filter>System\Ps2\Iop\CDVD</Filter>
+    </ClInclude>
+    <ClInclude Include="CDVD\Mecha\CXP.h">
+      <Filter>System\Ps2\Iop\CDVD</Filter>
+    </ClInclude>
+    <ClInclude Include="CDVD\Mecha\MechaBoard.h">
+      <Filter>System\Ps2\Iop\CDVD</Filter>
+    </ClInclude>
+    <ClInclude Include="CDVD\Mecha\RTCEEPROM.h">
+      <Filter>System\Ps2\Iop\CDVD</Filter>
+    </ClInclude>
+    <ClInclude Include="CDVD\Mecha\SPC970.h">
       <Filter>System\Ps2\Iop\CDVD</Filter>
     </ClInclude>
     <ClInclude Include="CDVD\CDVD_internal.h">

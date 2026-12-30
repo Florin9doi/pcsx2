@@ -287,9 +287,8 @@ void FirmwareSettingsWidget::refresh()
 		if (fd.Size <= 0 || fd.Size > MAX_BIOS_FILE_SIZE)
 			continue;
 		BiosFile bios;
-		u32 region;
 		std::string zone;
-		if (!IsBIOS(fd.FileName.c_str(), bios.version, bios.description, region, zone, &bios.romver))
+		if (!IsBIOS(fd.FileName.c_str(), bios.version, bios.description, bios.region, zone, &bios.romver))
 			continue;
 		bios.name = std::move(name);
 		bios.model = FindModel(bios.romver);
@@ -450,16 +449,8 @@ void FirmwareSettingsWidget::fillMechaCombo()
 		return !model || (f.info ? IsMechaFirmwareCompatible(*model, *f.info) : f.cpu == model->mecha_cpu);
 	};
 
-	// The newest emulated firmware of the model, like FindAutoMechaFirmware.
-	const MechaFirmwareFile* best = nullptr;
-	for (const MechaFirmwareFile& f : m_mecha_files)
-	{
-		if (model && f.info && IsMechaCpuEmulated(f.cpu) && fits(f) &&
-			(!best || GetMechaVersionNumber(f.info->version) > GetMechaVersionNumber(best->info->version)))
-		{
-			best = &f;
-		}
-	}
+	// What automatic picks in MechaLLE.
+	const MechaFirmwareFile* best = model ? PickAutoMechaFirmware(*model, m_mecha_files, bios->region) : nullptr;
 
 	m_mecha_fw->addItem(tr("None (high level emulation)"), QString());
 	m_mecha_fw->addItem(best ? tr("Automatic (%1)").arg(QtUtils::StringViewToQString(Path::GetFileName(best->path))) :
@@ -537,7 +528,7 @@ void FirmwareSettingsWidget::updateInfo()
 		mecha = tr("The S-commands are emulated at a high level.");
 	else if (!IsMechaCpuEmulated(cpu))
 		mecha = tr("The SPC970 MechaCon is not emulated, the high level emulation is used.");
-	else if (!have_eks)
+	else if (!have_eks && cpu == MechaCpu::Dragon)
 		mecha = tr("The firmware needs the encrypted key store, without it the high level emulation is used.");
 	else
 		mecha = tr("Takes effect at the next boot.");

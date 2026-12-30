@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "CDVD/Mecha/MechaLLE.h"
+#include "CDVD/Mecha/CXP.h"
 #include "CDVD/Mecha/Dragon.h"
+#include "CDVD/Mecha/RTCEEPROM.h"
 
 #include "CDVD/CDVD.h"
 #include "Common.h"
@@ -23,14 +25,14 @@
 
 namespace
 {
-	std::unique_ptr<Mecha::Dragon> s_dragon;
+	std::unique_ptr<Mecha::Board> s_board;
 	u32 s_version = 0;
 	u32 s_last_iop_cycle = 0;
 
-	// Time the MechaCon may run for one S-command before it counts as hung.
-	constexpr u32 SCOMMAND_TIMEOUT = Mecha::Dragon::CLOCK / 10;
-	// At most this much of the time between two S-commands is caught up (the firmware only idles meanwhile).
-	constexpr u32 MAX_CATCH_UP = Mecha::Dragon::CLOCK / 20;
+	// Time the MechaCon may run for one S-command before it counts as hung (1/10 s).
+	u32 SCommandTimeout() { return s_board->GetClock() / 10; }
+	// At most this much of the time between two S-commands is caught up (1/20 s, the firmware only idles meanwhile).
+	u32 MaxCatchUp() { return s_board->GetClock() / 20; }
 
 	// Region code in the EEPROM (firmware 5.14 at 0x353c): two blocks of 10 bytes at 0x1C6 (seed) and 0x1D0
 	// (encrypted flags), each 8 data bytes, a tag and the complement of the sum of the data bytes.
@@ -116,9 +118,9 @@ namespace
 		const u32 now = psxRegs.cycle;
 		const u64 elapsed = static_cast<u32>(now - s_last_iop_cycle);
 		s_last_iop_cycle = now;
-		const u64 cycles = std::min<u64>(elapsed * Mecha::Dragon::CLOCK / PSXCLK, MAX_CATCH_UP);
+		const u64 cycles = std::min<u64>(elapsed * s_board->GetClock() / PSXCLK, MaxCatchUp());
 		if (cycles)
-			s_dragon->Run(static_cast<u32>(cycles));
+			s_board->Run(static_cast<u32>(cycles));
 	}
 } // namespace
 
@@ -133,7 +135,7 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 	{
 		bool guessed = false;
 		const ConsoleModels::Model* model = ConsoleModels::FindModel(BiosRomver, &guessed);
-		path = model ? ConsoleModels::FindAutoMechaFirmware(*model, EmuFolders::Bios) : std::string();
+		path = model ? ConsoleModels::FindAutoMechaFirmware(*model, EmuFolders::Bios, bios_region) : std::string();
 		if (path.empty())
 		{
 			Console.WriteLn("MechaCon: no firmware for this BIOS (%s) in the BIOS folder, using the high level emulation.",
@@ -153,32 +155,47 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 		Console.Error("MechaCon: can't read the firmware %s.", path.c_str());
 		return false;
 	}
-	if (!eks)
+	std::unique_ptr<Mecha::Board> board;
+	auto cxp = std::make_unique<Mecha::CXP>();
+	if (cxp->LoadFirmware(*data))
 	{
-		Console.Error("MechaCon: the firmware needs the encrypted key store (MagicGate Encrypted Key Store File).");
-		return false;
+		// SPC970 (1.xx-3.xx): its keys are in the ROM, each build has its region, no region code in the EEPROM.
+		cxp->SetEEPROM(nvram);
+		cxp->log_unknown = false;
+		board = std::move(cxp);
+	}
+	else
+	{
+		if (!eks)
+		{
+			Console.Error("MechaCon: the firmware needs the encrypted key store (MagicGate Encrypted Key Store File).");
+			return false;
+		}
+
+		auto dragon = std::make_unique<Mecha::Dragon>();
+		if (!dragon->LoadFirmware(*data))
+		{
+			Console.Error("MechaCon: %s is not a MechaCon firmware (SPC970 1.xx-3.xx or Dragon 5.xx/6.xx).",
+				Path::GetFileName(path).data());
+			return false;
+		}
+
+		u32 flags;
+		if (!ReadRegionFlags(nvram, eks, &flags))
+		{
+			flags = (bios_region < 8) ? (1u << bios_region) : 0x10001u; // others: Japan + development
+			Console.Warning("MechaCon: the NVM has no region code, writing one with flags %08X.", flags);
+			WriteRegionFlags(nvram, eks, flags);
+		}
+
+		dragon->SetEEPROM(nvram);
+		dragon->SetKeyStore(eks);
+		dragon->SetPSX(psx);
+		dragon->log_unknown = false;
+		board = std::move(dragon);
 	}
 
-	auto dragon = std::make_unique<Mecha::Dragon>();
-	if (!dragon->LoadFirmware(*data))
-	{
-		Console.Error("MechaCon: %s is not a Dragon (5.xx/6.xx) firmware.", Path::GetFileName(path).data());
-		return false;
-	}
-
-	u32 flags;
-	if (!ReadRegionFlags(nvram, eks, &flags))
-	{
-		flags = (bios_region < 8) ? (1u << bios_region) : 0x10001u; // others: Japan + development
-		Console.Warning("MechaCon: the NVM has no region code, writing one with flags %08X.", flags);
-		WriteRegionFlags(nvram, eks, flags);
-	}
-
-	dragon->SetEEPROM(nvram);
-	dragon->SetKeyStore(eks);
-	dragon->SetPSX(psx);
-	dragon->log_unknown = false;
-	dragon->rtc_read = [](u8* regs) {
+	board->GetRTCEEPROM().rtc_read = [](u8* regs) {
 		regs[0] = itob(cdvd.RTC.second);
 		regs[1] = itob(cdvd.RTC.minute);
 		regs[2] = itob(cdvd.RTC.hour);
@@ -187,7 +204,7 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 		regs[5] = itob(cdvd.RTC.month);
 		regs[6] = itob(cdvd.RTC.year);
 	};
-	dragon->rtc_write = [](int reg, u8 value) {
+	board->GetRTCEEPROM().rtc_write = [](int reg, u8 value) {
 		switch (reg)
 		{
 			case 0: cdvd.RTC.second = btoi(value & 0x7F) % 60; break;
@@ -199,12 +216,12 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 			default: break;
 		}
 	};
-	dragon->Reset();
-	dragon->PowerOn();
-	if (dragon->HasCrashed())
+
+	board->Start();
+	if (board->HasCrashed())
 		return false;
 
-	s_dragon = std::move(dragon);
+	s_board = std::move(board);
 	s_last_iop_cycle = psxRegs.cycle;
 
 	u8 result[16];
@@ -223,7 +240,7 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 
 void MechaLLE::Close()
 {
-	s_dragon.reset();
+	s_board.reset();
 	s_version = 0;
 }
 
@@ -239,7 +256,7 @@ void MechaLLE::WriteRegionCode(u8* nvram, const u16* eks, u32 flags)
 
 bool MechaLLE::IsActive()
 {
-	return static_cast<bool>(s_dragon);
+	return static_cast<bool>(s_board);
 }
 
 u32 MechaLLE::GetVersion()
@@ -249,7 +266,7 @@ u32 MechaLLE::GetVersion()
 
 bool MechaLLE::HandlesSCommand(u8 cmd, u8 param0)
 {
-	if (!s_dragon)
+	if (!s_board)
 		return false;
 	switch (cmd)
 	{
@@ -275,23 +292,23 @@ bool MechaLLE::HandlesSCommand(u8 cmd, u8 param0)
 
 int MechaLLE::SCommand(u8 cmd, const u8* params, int param_count, u8* result)
 {
-	if (!s_dragon)
+	if (!s_board)
 		return -1;
 
 	CatchUp();
-	s_dragon->HostResetSResult();
+	s_board->HostResetSResult();
 	for (int i = 0; i < param_count; i++)
-		s_dragon->HostWriteSParam(params[i]);
-	s_dragon->HostWriteSCommand(cmd);
-	if (!s_dragon->RunUntilSCommandDone(SCOMMAND_TIMEOUT))
+		s_board->HostWriteSParam(params[i]);
+	s_board->HostWriteSCommand(cmd);
+	if (!s_board->RunUntilSCommandDone(SCommandTimeout()))
 	{
-		Console.Error("MechaCon: S-command %02X timed out%s.", cmd, s_dragon->HasCrashed() ? " (the firmware crashed)" : "");
+		Console.Error("MechaCon: S-command %02X timed out%s.", cmd, s_board->HasCrashed() ? " (the firmware crashed)" : "");
 		return -1;
 	}
 
 	int count = 0;
-	while (!(s_dragon->HostReadSStatus() & 0x80) && count < 16)
-		result[count++] = s_dragon->HostReadSResult();
+	while (!(s_board->HostReadSStatus() & 0x80) && count < 16)
+		result[count++] = s_board->HostReadSResult();
 
 	if (Log::GetMaxLevel() >= LOGLEVEL_DEV)
 	{
@@ -308,9 +325,9 @@ int MechaLLE::SCommand(u8 cmd, const u8* params, int param_count, u8* result)
 
 bool MechaLLE::SyncEEPROM(u8* nvram)
 {
-	if (!s_dragon || !s_dragon->IsEEPROMDirty())
+	if (!s_board || !s_board->IsEEPROMDirty())
 		return false;
-	s_dragon->GetEEPROM(nvram);
-	s_dragon->ClearEEPROMDirty();
+	s_board->GetEEPROM(nvram);
+	s_board->ClearEEPROMDirty();
 	return true;
 }

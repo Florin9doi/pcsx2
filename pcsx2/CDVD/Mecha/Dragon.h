@@ -4,6 +4,8 @@
 #pragma once
 
 #include "ARM7.h"
+#include "MechaBoard.h"
+#include "RTCEEPROM.h"
 
 #include <array>
 #include <cstring>
@@ -23,14 +25,15 @@
 
 namespace Mecha
 {
-	class Dragon final : public ARMBus
+	class Dragon final : public ARMBus, public Board
 	{
 	public:
 		static constexpr u32 ROM_SIZE = 0x44000;
 		static constexpr u32 RAM_BASE = 0x02000000;
 		static constexpr u32 RAM_SIZE = 0x4000;
-		static constexpr u32 EEPROM_SIZE = 0x400;
+		static constexpr u32 EEPROM_SIZE = RTCEEPROM::EEPROM_SIZE;
 		// Clock of the core, the timers count at a fraction of it.
+		u32 GetClock() const override { return CLOCK; }
 		static constexpr u32 CLOCK = 33868800;
 
 		Dragon();
@@ -39,26 +42,26 @@ namespace Mecha
 		// The firmware image (0x44000 bytes, shorter ones are padded).
 		bool LoadFirmware(const std::vector<u8>& data);
 		// The EEPROM (1 KB, 512 words). Its contents are stored in the NVM file by the caller.
-		void SetEEPROM(const u8* data);
-		void GetEEPROM(u8* data) const;
-		bool IsEEPROMDirty() const { return m_eeprom_dirty; }
-		void ClearEEPROMDirty() { m_eeprom_dirty = false; }
+		void SetEEPROM(const u8* data) override;
+		void GetEEPROM(u8* data) const override;
+		bool IsEEPROMDirty() const override { return m_chip.eeprom_dirty; }
+		void ClearEEPROMDirty() override { m_chip.eeprom_dirty = false; }
 
 		void Reset();
 		// Runs the MechaCon for the given number of its cycles.
-		void Run(u32 cycles);
+		void Run(u32 cycles) override;
 
 		// Host (IOP) side of the S-command interface, registers 0x16-0x18 at 0x1F402000.
-		void HostWriteSCommand(u8 cmd);
-		void HostWriteSParam(u8 value);
-		u8 HostReadSResult();
+		void HostWriteSCommand(u8 cmd) override;
+		void HostWriteSParam(u8 value) override;
+		u8 HostReadSResult() override;
 		// Bit 6 busy, bit 7 result FIFO empty, bit 3 parameter FIFO empty (the S-status register).
-		u8 HostReadSStatus() const;
+		u8 HostReadSStatus() const override;
 		bool IsSCommandBusy() const { return m_scmd_busy; }
-		void HostResetSResult();
+		void HostResetSResult() override;
 
 		// Runs until the current S-command is finished, at most `max_cycles`. Returns false on a timeout.
-		bool RunUntilSCommandDone(u32 max_cycles);
+		bool RunUntilSCommandDone(u32 max_cycles) override;
 
 		// GPIO ports at 0x03101000 + 0x10 * port: input levels of the pins (outputs read back what was written).
 		void SetGPIOInput(int port, u8 value) { m_gpio_in[port & 15] = value; }
@@ -81,17 +84,21 @@ namespace Mecha
 		}
 
 		u32 GetPC() const { return m_cpu.GetPC(); }
-		bool HasCrashed() const { return m_crashed; }
+		bool HasCrashed() const override { return m_crashed; }
 		ARM7& GetCPU() { return m_cpu; }
 
 		// Presses the power button (GPIO port 4 bit 1) like a person would and waits until the console is on.
 		// Call after Reset(), the firmware starts in standby.
 		void PowerOn();
+		// Reset() and PowerOn().
+		void Start() override
+		{
+			Reset();
+			PowerOn();
+		}
 
-		// Clock: by default registers 0-6 (BCD seconds to year) follow the host clock. With these set, the
-		// caller keeps the time: rtc_read fills the 7 registers, rtc_write gets one register written by the firmware.
-		std::function<void(u8* regs)> rtc_read;
-		std::function<void(int reg, u8 value)> rtc_write;
+		// The RTC + EEPROM chip (its rtc_read/rtc_write let the caller keep the time).
+		RTCEEPROM& GetRTCEEPROM() override { return m_chip; }
 
 		// Called before every instruction when set (slow, for debugging tools).
 		std::function<void(Dragon&)> debug_hook;
@@ -142,8 +149,6 @@ namespace Mecha
 
 		std::vector<u8> m_rom;
 		std::array<u8, RAM_SIZE> m_ram{};
-		std::array<u8, EEPROM_SIZE> m_eeprom{};
-		bool m_eeprom_dirty = false;
 
 		// Registers without a model: read back what was written.
 		std::map<u32, u32> m_io;
@@ -192,17 +197,11 @@ namespace Mecha
 		// Serial engine (0x03003000) to the RTC+EEPROM chip, buffer at 0x03003100-0x030034FF with 16 bits in each
 		// 32-bit slot (an EEPROM read of 0xA2 bytes uses 0x148 bytes of it).
 		void SerialStart();
-		void SerialTransfer(std::vector<u8>& data);
-		u8 RTCReadRegister(int reg) const;
-		void RTCWriteRegister(int reg, u8 value);
 		std::array<u8, 0x400> m_sio_buf{}; // up to 255 slots
 		u32 m_sio_count = 0;
 		u32 m_sio_control = 0;
 		s32 m_sio_busy = 0; // cycles until the transfer is done
-		// RTC: registers 0-6 are the time in BCD, kept as an offset to the host clock.
-		std::array<u8, 16> m_rtc_regs{};
-		s64 m_rtc_offset = 0;
-		bool m_eeprom_write_enabled = false;
+		RTCEEPROM m_chip;
 		bool m_psx = false;
 
 		// A/D converter (0x03002000): +0 bits 0-2 channel, +4 bit 2 start, +0xC result, source 9 when done.
