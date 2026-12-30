@@ -11,6 +11,7 @@
 
 #include "QtHost.h"
 #include "QtUtils.h"
+#include "Settings/ControllerBindingWidget.h"
 #include "Settings/ControllerSettingWidgetBinder.h"
 #include "Settings/ControllerSettingsWindow.h"
 #include "Settings/InputBindingWidget.h"
@@ -38,6 +39,7 @@ FireWireDeviceWidget::FireWireDeviceWidget(QWidget* parent, ControllerSettingsWi
 
 	connect(m_ui.deviceType, &QComboBox::currentIndexChanged, this, &FireWireDeviceWidget::onTypeChanged);
 	connect(m_ui.bindings, &QPushButton::clicked, this, &FireWireDeviceWidget::onBindingsClicked);
+	connect(m_ui.settings, &QPushButton::clicked, this, &FireWireDeviceWidget::onSettingsClicked);
 	connect(m_ui.automaticBinding, &QPushButton::clicked, this, &FireWireDeviceWidget::onAutomaticBindingClicked);
 	connect(m_ui.clearBindings, &QPushButton::clicked, this, &FireWireDeviceWidget::onClearBindingsClicked);
 
@@ -75,6 +77,12 @@ void FireWireDeviceWidget::populatePages()
 		delete m_bindings_widget;
 		m_bindings_widget = nullptr;
 	}
+	if (m_settings_widget)
+	{
+		m_ui.stackedWidget->removeWidget(m_settings_widget);
+		delete m_settings_widget;
+		m_settings_widget = nullptr;
+	}
 
 	if (m_device_type == "KonamiPython1")
 	{
@@ -84,15 +92,30 @@ void FireWireDeviceWidget::populatePages()
 		m_ui.stackedWidget->setCurrentWidget(m_bindings_widget);
 		initializeBindingWidgets();
 	}
+
+	// Device settings live in the shared [FireWire] section as "<Type>_<Name>", the same place the core reads them.
+	const std::span<const SettingInfo> settings(FireWire::GetDeviceSettings(m_device_type));
+	if (!settings.empty())
+	{
+		m_settings_widget = new ControllerCustomSettingsWidget(
+			settings, FireWire::GetConfigSection(), m_device_type + "_", "FireWire", m_dialog, m_ui.stackedWidget);
+		m_ui.stackedWidget->addWidget(m_settings_widget);
+		if (!m_bindings_widget)
+			m_ui.stackedWidget->setCurrentWidget(m_settings_widget);
+	}
 }
 
 void FireWireDeviceWidget::updateHeaderToolButtons()
 {
 	const QWidget* current_widget = m_ui.stackedWidget->currentWidget();
 	const bool is_bindings = (m_bindings_widget && current_widget == m_bindings_widget);
+	const bool is_settings = (m_settings_widget && current_widget == m_settings_widget);
 	const QSignalBlocker bindings_sb(m_ui.bindings);
+	const QSignalBlocker settings_sb(m_ui.settings);
 	m_ui.bindings->setEnabled(m_bindings_widget != nullptr);
 	m_ui.bindings->setChecked(is_bindings);
+	m_ui.settings->setEnabled(m_settings_widget != nullptr);
+	m_ui.settings->setChecked(is_settings);
 	m_ui.automaticBinding->setEnabled(is_bindings);
 	m_ui.clearBindings->setEnabled(is_bindings);
 }
@@ -103,6 +126,15 @@ void FireWireDeviceWidget::onBindingsClicked()
 		return;
 
 	m_ui.stackedWidget->setCurrentWidget(m_bindings_widget);
+	updateHeaderToolButtons();
+}
+
+void FireWireDeviceWidget::onSettingsClicked()
+{
+	if (!m_settings_widget)
+		return;
+
+	m_ui.stackedWidget->setCurrentWidget(m_settings_widget);
 	updateHeaderToolButtons();
 }
 

@@ -95,6 +95,9 @@ namespace FireWire::Devices
 		0x53410000   // "SA"
 	};
 	
+	// Stored as "HDD_ImagePath" in the shared [FireWire] section, the "HDD_" prefix is added by the settings UI.
+	constexpr const char* HDD_IMAGE_PATH_KEY = "HDD_ImagePath";
+
 	u32 ByteSwap32(u32 value)
 	{
 		return (value >> 24) | ((value >> 8) & 0x0000ff00) | ((value & 0x0000ff00) << 8) | (value << 24);
@@ -103,7 +106,17 @@ namespace FireWire::Devices
 	bool HDDDevice::Open(FireWire::FireWireDeviceHost& host)
 	{
 		m_host = &host;
-		OpenImage("..\\bin\\_zip100-empty.img");
+
+		const std::string path = Host::GetStringSettingValue(FireWire::GetConfigSection(), HDD_IMAGE_PATH_KEY, "");
+		if (path.empty())
+		{
+			Console.Warning("SBP2 HDD: no image path set, the drive will report as empty.");
+			return true;
+		}
+
+		OpenImage(path);
+		if (!m_hdd_file)
+			Console.Error("SBP2 HDD: failed to open image '%s'.", path.c_str());
 		return true;
 	}
 
@@ -173,6 +186,8 @@ namespace FireWire::Devices
 					lba = (static_cast<u64>(cdb[5] & 0xffff) << 48) | (static_cast<u64>(cdb[6]) << 16) | (cdb[7] >> 16);
 					sectors = ((cdb[7] & 0xffff) << 16) | (cdb[8] >> 16);
 				}
+				if (!m_hdd_file)
+					return false;
 				FileSystem::FSeek64(m_hdd_file, lba * 512, SEEK_SET);
 				Console.WriteLn(Color_StrongGreen, "SBP2 HDD: Read(%d) lba=0x%x, sect=0x%x", opcode == READ_10 ? 10 : 16, lba, sectors);
 
@@ -204,6 +219,8 @@ namespace FireWire::Devices
 					lba = (static_cast<u64>(cdb[5] & 0xffff) << 48) | (static_cast<u64>(cdb[6]) << 16) | (cdb[7] >> 16);
 					sectors = ((cdb[7] & 0xffff) << 16) | (cdb[8] >> 16);
 				}
+				if (!m_hdd_file)
+					return false;
 				FileSystem::FSeek64(m_hdd_file, lba * 512, SEEK_SET);
 				Console.WriteLn(Color_StrongGreen, "SBP2 HDD: Write(%d) lba=0x%x, sect=0x%x", opcode == READ_10 ? 10 : 16, lba, sectors);
 
@@ -362,6 +379,17 @@ namespace FireWire::Devices
 	std::unique_ptr<FireWireDevice> HDDDeviceProxy::CreateDevice() const
 	{
 		return std::make_unique<HDDDevice>();
+	}
+
+	std::span<const SettingInfo> HDDDeviceProxy::Settings() const
+	{
+		static constexpr const SettingInfo settings[] = {{
+			.type = SettingInfo::Type::Path,
+			.name = "ImagePath",
+			.display_name = TRANSLATE_NOOP("FireWire", "Image Path"),
+			.description = TRANSLATE_NOOP("FireWire", "Sets the path to the disk image which will back the SBP2 hard drive."),
+		}};
+		return settings;
 	}
 
 	bool HDDDeviceProxy::Freeze(FireWireDevice* dev, StateWrapper& sw) const

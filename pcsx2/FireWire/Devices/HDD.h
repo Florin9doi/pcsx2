@@ -32,6 +32,7 @@ namespace FireWire::Devices
 		const char* TypeName() const override;
 		const char* IconName() const override;
 		std::unique_ptr<FireWireDevice> CreateDevice() const override;
+		std::span<const SettingInfo> Settings() const override;
 		bool Freeze(FireWireDevice* dev, StateWrapper& sw) const override;
 	};
 } // namespace FireWire::Devices

@@ -33,6 +33,15 @@
           <property name="autoRaise"><bool>true</bool></property>
          </widget>
         </item>
+        <item>
+         <widget class="QToolButton" name="settings">
+          <property name="text"><string>Settings</string></property>
+          <property name="icon"><iconset theme="checkbox-multiple-blank-line"/></property>
+          <property name="checkable"><bool>true</bool></property>
+          <property name="toolButtonStyle"><enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum></property>
+          <property name="autoRaise"><bool>true</bool></property>
+         </widget>
+        </item>
        </layout>
       </item>
       <item>
@@ -82,6 +91,7 @@
  <tabstops>
   <tabstop>deviceType</tabstop>
   <tabstop>bindings</tabstop>
+  <tabstop>settings</tabstop>
   <tabstop>automaticBinding</tabstop>
   <tabstop>clearBindings</tabstop>
  </tabstops>

@@ -32,6 +32,7 @@ public:
 private Q_SLOTS:
 	void onTypeChanged();
 	void onBindingsClicked();
+	void onSettingsClicked();
 	void onAutomaticBindingClicked();
 	void onClearBindingsClicked();
 
@@ -52,4 +53,5 @@ private:
 	std::string m_device_type;
 	u32 m_port_number;
 	QWidget* m_bindings_widget = nullptr;
+	QWidget* m_settings_widget = nullptr;
 };

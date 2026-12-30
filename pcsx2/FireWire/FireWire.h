@@ -48,6 +48,7 @@ namespace FireWire
 	const char* GetDeviceIconName(std::string_view device);
 	std::span<const InputBindingInfo> GetDeviceBindings(std::string_view device);
 	std::span<const InputBindingInfo> GetSelectedDeviceBindings(const SettingsInterface& si);
+	std::span<const SettingInfo> GetDeviceSettings(std::string_view device);
 	float GetDeviceBindValue(u32 bind_index);
 	void SetDeviceBindValue(u32 bind_index, float value);
 	void ResetDeviceBindState();
