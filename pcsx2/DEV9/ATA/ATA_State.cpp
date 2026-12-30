@@ -9,6 +9,7 @@
 #include "ChdHddImage.h"
 #include "VhdHddImage.h"
 #include "DEV9/DEV9.h"
+#include "StateWrapper.h"
 
 #if _WIN32
 #include "pathcch.h"
@@ -703,4 +704,114 @@ void ATA::ClearHOB()
 {
 	/* any write clears HOB high bit of device control register */
 	regControlHOBRead = false;
+}
+
+void ATA::FlushWrites()
+{
+	if (!ioRunning)
+		return;
+
+	std::unique_lock ioWaitHandle(ioMutex);
+	if (!writeQueue.IsQueueEmpty())
+	{
+		ioWrite = true;
+		ioReady.notify_all();
+	}
+	ioThreadIdle_cv.wait(ioWaitHandle, [&] { return ioThreadIdle_bool && !ioWrite && !ioRead; });
+}
+
+void ATA::DoState(StateWrapper& sw)
+{
+	// The image itself is not in the state: it has to be the one the state was made with.
+	// A transfer in flight is kept (its buffers), the IO thread is idle by then.
+	FlushWrites();
+
+	sw.Do(&dmaReady);
+	sw.Do(&nsector);
+	sw.Do(&nsectorLeft);
+	sw.Do(&pioMode);
+	sw.Do(&mdmaMode);
+	sw.Do(&udmaMode);
+	sw.Do(&curHeads);
+	sw.Do(&curSectors);
+	sw.Do(&curCylinders);
+	sw.Do(&curMultipleSectorsSetting);
+	sw.DoBytes(identifyData, sizeof(identifyData));
+	sw.Do(&lba48);
+	sw.Do(&fetSmartEnabled);
+	sw.Do(&fetSecurityEnabled);
+	sw.Do(&fetWriteCacheEnabled);
+	sw.Do(&fetHostProtectedAreaEnabled);
+	sw.Do(&regCommand);
+	sw.Do(&regControlEnableIRQ);
+	sw.Do(&regControlHOBRead);
+	sw.Do(&regError);
+	sw.Do(&regSelect);
+	sw.Do(&regFeature);
+	sw.Do(&regFeatureHOB);
+	sw.Do(&regSector);
+	sw.Do(&regSectorHOB);
+	sw.Do(&regLcyl);
+	sw.Do(&regLcylHOB);
+	sw.Do(&regHcyl);
+	sw.Do(&regHcylHOB);
+	sw.Do(&regNsector);
+	sw.Do(&regNsectorHOB);
+	sw.Do(&regStatus);
+	sw.Do(&regStatusSeekLock);
+	sw.Do(&pendingInterrupt);
+	sw.Do(&awaitFlush);
+	sw.Do(&rdTransferred);
+	sw.Do(&wrTransferred);
+	sw.Do(&pioPtr);
+	sw.Do(&pioEnd);
+	sw.DoBytes(pioBuffer, sizeof(pioBuffer));
+	sw.Do(&sectorsPerInterrupt);
+	sw.Do(&smartAutosave);
+	sw.Do(&smartErrors);
+	sw.Do(&smartSelfTestCount);
+
+	// Member function pointers, as the index of the function.
+	u8 pioEnd_func = (pioDRQEndTransferFunc == &ATA::HDD_ReadPIOEndBlock) ? 1 : 0;
+	u8 waiting_func = (waitingCmd == &ATA::DRQCmdDMADataToHost) ? 1 : (waitingCmd == &ATA::HDD_ReadPIOS2) ? 2 : 0;
+	sw.Do(&pioEnd_func);
+	sw.Do(&waiting_func);
+
+	// Write in progress (WRITE DMA or PIO writes collect a whole command before queueing it).
+	std::vector<u8> write_data;
+	if (sw.IsWriting() && currentWrite)
+		write_data.assign(currentWrite, currentWrite + currentWriteLength);
+	sw.Do(&write_data);
+	sw.Do(&currentWriteSectors);
+
+	std::vector<u8> read_data;
+	if (sw.IsWriting() && readBuffer)
+		read_data.assign(readBuffer, readBuffer + readBufferLen);
+	sw.Do(&read_data);
+
+	if (sw.IsReading() && !sw.HasError())
+	{
+		pioDRQEndTransferFunc = (pioEnd_func == 1) ? &ATA::HDD_ReadPIOEndBlock : nullptr;
+		waitingCmd = (waiting_func == 1) ? &ATA::DRQCmdDMADataToHost : (waiting_func == 2) ? &ATA::HDD_ReadPIOS2 : nullptr;
+
+		delete[] currentWrite;
+		currentWrite = nullptr;
+		currentWriteLength = static_cast<u32>(write_data.size());
+		if (!write_data.empty())
+		{
+			currentWrite = new u8[write_data.size()];
+			std::memcpy(currentWrite, write_data.data(), write_data.size());
+		}
+
+		if (!read_data.empty())
+		{
+			if (readBufferLen < static_cast<int>(read_data.size()))
+			{
+				delete[] readBuffer;
+				readBuffer = new u8[read_data.size()];
+				readBufferLen = static_cast<int>(read_data.size());
+			}
+			std::memcpy(readBuffer, read_data.data(), read_data.size());
+		}
+	}
 }

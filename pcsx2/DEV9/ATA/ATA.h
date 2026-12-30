@@ -17,6 +17,7 @@
 #include "DEV9/SimpleQueue.h"
 
 class ChdHddImage;
+class StateWrapper;
 class VhdHddImage;
 class Error;
 
@@ -115,9 +116,9 @@ private:
 	//Transfer
 	//Write Buffer(s)
 	bool awaitFlush = false;
-	u8* currentWrite; //array
-	u32 currentWriteLength;
-	u64 currentWriteSectors;
+	u8* currentWrite = nullptr; //array
+	u32 currentWriteLength = 0;
+	u64 currentWriteSectors = 0;
 
 	struct WriteQueueEntry
 	{
@@ -146,7 +147,7 @@ private:
 	int wrTransferred = 0;
 	//Max tranfer on 24bit is 256*512 = 128KB
 	//Max tranfer on 48bit is 65536*512 = 32MB
-	int readBufferLen;
+	int readBufferLen = 0;
 	u8* readBuffer = nullptr;
 	//Read Buffer
 
@@ -185,6 +186,10 @@ public:
 	int WriteDMAFromFIFO(u8* buffer, int available);
 
 	u16 ATAreadPIO();
+
+	// Waits until every queued write is in the image, so that a save state matches the file.
+	void FlushWrites();
+	void DoState(StateWrapper& sw);
 	//ATAwritePIO;
 
 	// The DVRP of the PSX (DEV9/DVRP) is connected to the same drive. Its accesses are synchronous: a read waits until

@@ -694,6 +694,10 @@ void DEV9write16(u32 addr, u16 value);
 void DEV9write32(u32 addr, u32 value);
 void DEV9CheckChanges(const Pcsx2Config& old_config);
 
+class StateWrapper;
+bool DEV9DoState(StateWrapper& sw);
+void FLASHDoState(StateWrapper& sw);
+
 #ifdef _WIN32
 #pragma warning(error : 4013)
 #endif

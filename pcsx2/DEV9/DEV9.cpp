@@ -26,6 +26,8 @@
 #include "DVRP/DVRP.h"
 #include "Config.h"
 #include "smap.h"
+#include "StateWrapper.h"
+#include "IopMem.h"
 
 #ifdef _WIN32
 #pragma warning(disable : 4244)
@@ -1213,4 +1215,91 @@ void DEV9CheckChanges(const Pcsx2Config& old_config)
 	}
 	else if (old_config.DEV9.HddEnable)
 		dev9.ata->Close();
+}
+
+bool DEV9DoState(StateWrapper& sw)
+{
+	// Layout: marker, version, SPEED/SMAP registers and FIFOs, flash, ATA. Not saved: the HDD image (a state is only valid
+	// with the image as it was when the state was made), the network connections, the EEPROM (from its file). The DVRP
+	// board has no state yet.
+	// Needs proper testing with more software than PS2 Linux.
+	static constexpr u32 STATE_VERSION = 1;
+
+	if (sw.IsReading() && !sw.DoMarker("DEV9"))
+	{
+		// Older state, or one without the entry: keep the devices as they are.
+		Console.Warning("DEV9: the state has no DEV9 data, the devices keep running as they are.");
+		return true;
+	}
+	if (sw.IsWriting() && !sw.DoMarker("DEV9"))
+		return false;
+
+	u32 version = STATE_VERSION;
+	u8 has_ata = dev9.ata ? 1 : 0;
+	sw.Do(&version);
+	sw.Do(&has_ata);
+	if (sw.HasError())
+		return false;
+	if (version != STATE_VERSION)
+	{
+		Console.Warning("DEV9: unknown DEV9 state version %u, the devices keep running as they are.", version);
+		return true;
+	}
+
+	std::unique_lock reset_lock(reset_mutex);
+	std::unique_lock counter_lock(frame_counter_mutex);
+
+	sw.DoBytes(dev9.dev9R, sizeof(dev9.dev9R));
+	sw.Do(&dev9.eeprom_state);
+	sw.Do(&dev9.eeprom_command);
+	sw.Do(&dev9.eeprom_address);
+	sw.Do(&dev9.eeprom_bit);
+	sw.Do(&dev9.eeprom_dir);
+	sw.Do(&dev9.rxbdi);
+	sw.DoBytes(dev9.rxfifo, sizeof(dev9.rxfifo));
+	sw.Do(&dev9.rxfifo_wr_ptr);
+	sw.Do(&dev9.txbdi);
+	sw.DoBytes(dev9.txfifo, sizeof(dev9.txfifo));
+	sw.Do(&dev9.txfifo_rd_ptr);
+	sw.Do(&dev9.tx_frame_inc_used);
+	sw.Do(&dev9.bd_swap);
+	sw.DoBytes(dev9.phyregs, sizeof(dev9.phyregs));
+	sw.Do(&dev9.irqcause);
+	sw.Do(&dev9.irqmask);
+	sw.Do(&dev9.dma_ctrl);
+	sw.Do(&dev9.xfr_ctrl);
+	sw.Do(&dev9.if_ctrl);
+	sw.Do(&dev9.pio_mode);
+	sw.Do(&dev9.mdma_mode);
+	sw.Do(&dev9.udma_mode);
+	sw.Do(&dev9.fifo_bytes_read);
+	sw.Do(&dev9.fifo_bytes_write);
+	sw.DoBytes(dev9.fifo, sizeof(dev9.fifo));
+
+	// The IOP memory of a DMA in progress, as an offset into it.
+	s32 dma_offset = dev9.dma_iop_ptr ? static_cast<s32>(dev9.dma_iop_ptr - iopMem->Main) : -1;
+	sw.Do(&dma_offset);
+	sw.Do(&dev9.dma_iop_transfered);
+	sw.Do(&dev9.dma_iop_size);
+	if (sw.IsReading())
+		dev9.dma_iop_ptr = (dma_offset >= 0 && dma_offset < static_cast<s32>(Ps2MemSize::ExposedIopRam)) ? &iopMem->Main[dma_offset] : nullptr;
+
+	counter_lock.unlock();
+	reset_lock.unlock();
+
+	FLASHDoState(sw);
+
+	if (has_ata)
+	{
+		if (dev9.ata)
+			dev9.ata->DoState(sw);
+		else
+		{
+			// The state had an ATA, this config has none: read its data into a scratch device.
+			ATA scratch;
+			scratch.DoState(sw);
+		}
+	}
+
+	return !sw.HasError();
 }

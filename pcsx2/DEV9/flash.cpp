@@ -8,6 +8,7 @@
 #include "DEV9.h"
 
 #include "ps2/BiosTools.h"
+#include "StateWrapper.h"
 
 #define PAGE_SIZE_BITS 9
 #define PAGE_SIZE (1 << PAGE_SIZE_BITS)
@@ -329,4 +330,16 @@ static void xfromman_call20_calculateXors(unsigned char buffer[128], unsigned ch
 	blah[0] = (~a) & 0x77;
 	blah[1] = (~b) & 0x7F;
 	blah[2] = (~c) & 0x7F;
+}
+
+void FLASHDoState(StateWrapper& sw)
+{
+	// The contents (the XFROM) stay what was loaded from the file, only the controller state and its page buffer.
+	sw.Do(&ctrl);
+	sw.Do(&cmd);
+	sw.Do(&address);
+	sw.Do(&id);
+	sw.Do(&counter);
+	sw.Do(&addrbyte);
+	sw.DoBytes(data, sizeof(data));
 }
