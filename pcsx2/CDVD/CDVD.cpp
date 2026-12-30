@@ -2165,7 +2165,7 @@ u8 cdvdRead(u8 key)
 
 		case 0x15: // RSV
 			CDVD_LOG("cdvdRead15(RSV)");
-			return 0x0; //  PSX DESR related, but confirmed to be 0 on normal PS2
+			return BiosIsPSX ? 0x1 : 0x0; //  PSX DESR related, but confirmed to be 0 on normal PS2
 
 		case 0x16: // SCOMMAND
 			CDVD_LOG("cdvdRead16(SCMD) %x", cdvd.sCommand);
@@ -2296,6 +2296,16 @@ static bool cdvdCommandErrorHandler()
 static void cdvdWrite04(u8 rt)
 { // NCOMMAND
 	CDVD_LOG("cdvdWrite04: NCMD %s (%x) (ParamP = %x)", nCmdName[rt], rt, cdvd.NCMDParamPos);
+
+	// The PSX BIOS sends it while the drive isn't ready, and waits for the IRQ. Needs proper testing on a console.
+	if (BiosIsPSX && rt == N_CD_CHG_SPDL_CTRL)
+	{
+		DevCon.WriteLn("sceCdChgSpdlCtrl(%d)", cdvd.NCMDParamBuff[0]);
+		cdvdSetIrq();
+		cdvd.NCMDParamPos = 0;
+		cdvd.NCMDParamCnt = 0;
+		return;
+	}
 
 	if (!(cdvd.Ready & CDVD_DRIVE_READY))
 	{
@@ -4020,11 +4030,32 @@ static void cdvdWrite16(u8 rt) // SCOMMAND
 				cdvd.SCMDResultBuff[0] = 0;
 				break;
 
-				//		case 0x2C: //sceCdXBSPowerCtl (2:2)
-				//			break;
+			// 0x2A-0x2D and 0x39/0x3C are used by the PSX (DESR). The results are guesses that let its software go on.
+			case 0x2A: // set the remote control mode (1:1)
+				DevCon.WriteLn("CDVD: Set remote control mode %x", cdvd.SCMDParamBuff[0]);
+				SetSCMDResultSize(1);
+				cdvd.SCMDResultBuff[0] = 0;
+				break;
 
-				//		case 0x2D: //sceCdXLEDCtl (2:2)
-				//			break;
+			case 0x2B: // get the remote control mode (0:2)
+				SetSCMDResultSize(2);
+				cdvd.SCMDResultBuff[0] = 0;
+				cdvd.SCMDResultBuff[1] = 2;
+				break;
+
+			case 0x2C: //sceCdXBSPowerCtl (2:2)
+				DevCon.WriteLn("CDVD: sceCdXBSPowerCtl r/w=%x ext_pwr=%x", cdvd.SCMDParamBuff[0], cdvd.SCMDParamBuff[1]);
+				SetSCMDResultSize(2);
+				cdvd.SCMDResultBuff[0] = 0;
+				cdvd.SCMDResultBuff[1] = cdvd.SCMDParamBuff[1];
+				break;
+
+			case 0x2D: //sceCdXLEDCtl (2:2)
+				DevCon.WriteLn("CDVD: sceCdXLEDCtl %x %x", cdvd.SCMDParamBuff[0], cdvd.SCMDParamBuff[1]);
+				SetSCMDResultSize(2);
+				cdvd.SCMDResultBuff[0] = 0;
+				cdvd.SCMDResultBuff[1] = 2;
+				break;
 
 				//		case 0x2E: //sceCdBuzzerCtl (0:1)
 				//			break;
@@ -4104,6 +4135,18 @@ static void cdvdWrite16(u8 rt) // SCOMMAND
 			case 0x38: //used to fix the MAC back after accidentally trashed it :D [sceCdWriteMAC - made up name] (8:1)
 				SetSCMDResultSize(1);
 				cdvdWriteMAC(&cdvd.SCMDParamBuff[0]);
+				cdvd.SCMDResultBuff[0] = 0;
+				break;
+
+			case 0x39: // PSX, unknown (1:1)
+				DevCon.WriteLn("CDVD: SCMD 39 %x", cdvd.SCMDParamBuff[0]);
+				SetSCMDResultSize(1);
+				cdvd.SCMDResultBuff[0] = 0;
+				break;
+
+			case 0x3C: // PSX, unknown (2:1)
+				DevCon.WriteLn("CDVD: SCMD 3C %x %x", cdvd.SCMDParamBuff[0], cdvd.SCMDParamBuff[1]);
+				SetSCMDResultSize(1);
 				cdvd.SCMDResultBuff[0] = 0;
 				break;
 

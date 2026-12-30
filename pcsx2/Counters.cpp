@@ -15,6 +15,7 @@
 #include "MTGS.h"
 #include "PerformanceMetrics.h"
 #include "Patch.h"
+#include "ps2/BiosTools.h"
 #include "ps2/HwInternal.h"
 #include "SIO/Sio.h"
 #include "SPU2/spu2.h"
@@ -514,7 +515,8 @@ static __fi void VSyncStart(u64 sCycle)
 	// Memcard IO detection - Uses a tick system to determine when memcards are no longer being written.
 	MemcardBusy::Decrement();
 
-	if (!GSSMODE1reg.SINT)
+	// The PSX BIOS waits for VBlank while SMODE1.SINT is set (tlb branch: "PSX stuff"). Needs proper testing.
+	if (!GSSMODE1reg.SINT || BiosIsPSX)
 	{
 		hwIntcIrq(INTC_VBLANK_S);
 		rcntStartGate(true, sCycle); // Counters Start Gate code
