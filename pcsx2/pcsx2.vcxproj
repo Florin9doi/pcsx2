@@ -591,6 +591,7 @@
     <ClCompile Include="USB\usb-pad\usb-train.cpp" />
     <ClCompile Include="USB\usb-pad\usb-trance-vibrator.cpp" />
     <ClCompile Include="USB\usb-pad\usb-turntable.cpp" />
+    <ClCompile Include="USB\usb-pad\usb-konami-handle.cpp" />
     <ClCompile Include="USB\usb-pad\usb-sidewinder-ffw.cpp" />
     <ClCompile Include="USB\usb-pad\usb-wheel.cpp" />
     <ClCompile Include="USB\usb-printer\printer-canon.cpp" />
@@ -1111,6 +1112,7 @@
     <ClInclude Include="USB\usb-pad\usb-train.h" />
     <ClInclude Include="USB\usb-pad\usb-trance-vibrator.h" />
     <ClInclude Include="USB\usb-pad\usb-turntable.h" />
+    <ClInclude Include="USB\usb-pad\usb-konami-handle.h" />
     <ClInclude Include="USB\usb-pad\usb-sidewinder-ffw.h" />
     <ClInclude Include="USB\usb-pad\usb-wheel.h" />
     <ClInclude Include="USB\usb-printer\printer-escp2.h" />

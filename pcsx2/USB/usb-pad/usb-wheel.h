@@ -5,6 +5,7 @@
 #include "USB/qemu-usb/qusb.h"
 #include "USB/qemu-usb/desc.h"
 #include "USB/deviceproxy.h"
+#include "usb-konami-handle.h"
 #include "usb-pad-ff.h"
 #include "usb-sidewinder-ffw.h"
 
@@ -19,6 +20,7 @@ namespace usb_pad
 		WT_MOMO_RACING,
 		WT_MOMO_FORCE,
 		WT_SIDEWINDER,
+		WT_KONAMI_HANDLE,
 		WT_COUNT,
 	};
 
@@ -224,6 +226,7 @@ namespace usb_pad
 			} momo_force_raw;
 
 			SideWinderInputReport sidewinder;
+			KonamiHandleInput konami;
 		};
 		#pragma pack(pop)
 
@@ -251,6 +254,7 @@ namespace usb_pad
 		ff_state mFFstate{};
 
 		SideWinderForceFeedback sidewinder_ff;
+		KonamiHandle konami_handle;
 		bool momo_raw_mode = false;
 	};
 

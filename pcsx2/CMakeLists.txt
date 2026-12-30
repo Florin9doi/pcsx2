@@ -455,6 +455,7 @@ set(pcsx2USBSources
 	USB/usb-pad/usb-train.cpp
 	USB/usb-pad/usb-trance-vibrator.cpp
 	USB/usb-pad/usb-turntable.cpp
+	USB/usb-pad/usb-konami-handle.cpp
 	USB/usb-pad/usb-sidewinder-ffw.cpp
 	USB/usb-pad/usb-wheel.cpp
 	USB/usb-printer/printer-canon.cpp
@@ -523,6 +524,7 @@ set(pcsx2USBHeaders
 	USB/usb-pad/usb-rhythm.h
 	USB/usb-pad/usb-train.h
 	USB/usb-pad/usb-trance-vibrator.h
+	USB/usb-pad/usb-konami-handle.h
 	USB/usb-pad/usb-sidewinder-ffw.h
 	USB/usb-pad/usb-wheel.h
 	USB/usb-printer/printer-escp2.h

@@ -51,6 +51,12 @@ namespace usb_pad
 		"SideWinder Force Feedback Wheel (USB)"
 	};
 
+	static const USBDescStrings konami_handle_desc_strings = {
+		"",
+		"KONAMI",
+		"USB Handle Controller"
+	};
+
 	static int MapSteeringCurveExponentOptionToExponent(const std::string& option)
 	{
 		int exponent = 0;
@@ -76,6 +82,8 @@ namespace usb_pad
 	{
 		if (type_ == WT_DRIVING_FORCE_PRO)
 			steering_range = 0x3FFF >> 1;
+		else if (type_ == WT_KONAMI_HANDLE)
+			steering_range = KonamiHandle::RANGE_WIDE;
 		else
 			steering_range = 0x3FF >> 1;
 
@@ -132,6 +140,8 @@ namespace usb_pad
 		momo_raw_mode = false;
 		if (type == WT_SIDEWINDER)
 			sidewinder_ff.Reset(mFFdev.get());
+		else if (type == WT_KONAMI_HANDLE)
+			konami_handle.Reset(mFFdev.get());
 	}
 
 	float WheelState::GetBindValue(u32 bind_index) const
@@ -312,6 +322,8 @@ namespace usb_pad
 		mFFdev = CreateSDLFFDevice(mFFdevName);
 		if (type == WT_SIDEWINDER)
 			sidewinder_ff.Refresh(mFFdev.get());
+		else if (type == WT_KONAMI_HANDLE)
+			konami_handle.Refresh(mFFdev.get());
 	}
 
 	void WheelState::ParseFFData(const ff_data* ffdata, bool isDFP)
@@ -469,6 +481,34 @@ namespace usb_pad
 						break;
 					}
 
+					case WT_KONAMI_HANDLE:
+					{
+						s->konami = {};
+						s->konami.steering = static_cast<s16>(s->data.steering - s->steering_range);
+						s->konami.throttle = (255 - s->data.throttle) / 2;
+						s->konami.brake = (255 - s->data.brake) / 2;
+						s->konami.paddle_left = s->GetBindValue(CID_L3);
+						s->konami.paddle_right = s->GetBindValue(CID_R3);
+						s->konami.start = s->GetBindValue(CID_START);
+						s->konami.select = s->GetBindValue(CID_SELECT);
+						s->konami.r2 = s->GetBindValue(CID_R2);
+						s->konami.r1 = s->GetBindValue(CID_R1);
+						s->konami.triangle = s->GetBindValue(CID_TRIANGLE);
+						s->konami.circle = s->GetBindValue(CID_CIRCLE);
+						s->konami.cross = s->GetBindValue(CID_CROSS);
+						s->konami.square = s->GetBindValue(CID_SQUARE);
+						s->konami.right = s->GetBindValue(CID_DPAD_RIGHT);
+						s->konami.down = s->GetBindValue(CID_DPAD_DOWN);
+						s->konami.left = s->GetBindValue(CID_DPAD_LEFT);
+						s->konami.up = s->GetBindValue(CID_DPAD_UP);
+						s->konami.l1 = s->GetBindValue(CID_L1);
+						s->konami.l2 = s->GetBindValue(CID_L2);
+						s->konami_handle.PrepareInput(&s->konami);
+						s->konami_handle.Update(s->mFFdev.get());
+						usb_packet_copy(p, &s->konami, sizeof(s->konami));
+						break;
+					}
+
 					default:
 						goto fail;
 				}
@@ -476,6 +516,12 @@ namespace usb_pad
 			}
 			case USB_TOKEN_OUT:
 			{
+				if (s->type == WT_KONAMI_HANDLE)
+				{
+					s->konami_handle.ProcessOutput(s->mFFdev.get(), std::span<const u8>(p->buffer_ptr, p->buffer_size));
+					break;
+				}
+
 				if (s->type == WT_SIDEWINDER)
 				{
 					s->sidewinder_ff.ProcessOutput(s->mFFdev.get(), std::span<const u8>(p->buffer_ptr, p->buffer_size));
@@ -672,6 +718,13 @@ namespace usb_pad
 				if (usb_desc_parse_config(sidewinder_ffw_config_descriptor, sizeof(sidewinder_ffw_config_descriptor), s->desc_dev) < 0)
 					goto fail;
 				break;
+			case WT_KONAMI_HANDLE:
+				s->desc.str = konami_handle_desc_strings;
+				if (usb_desc_parse_dev(konami_handle_dev_descriptor, sizeof(konami_handle_dev_descriptor), s->desc, s->desc_dev) < 0)
+					goto fail;
+				if (usb_desc_parse_config(konami_handle_config_descriptor, sizeof(konami_handle_config_descriptor), s->desc_dev) < 0)
+					goto fail;
+				break;
 			default:
 				break;
 		}
@@ -720,6 +773,12 @@ namespace usb_pad
 			if (sw.IsReading())
 				s->sidewinder_ff.Refresh(s->mFFdev.get());
 		}
+		else if (s->type == WT_KONAMI_HANDLE)
+		{
+			s->konami_handle.DoState(sw);
+			if (sw.IsReading())
+				s->konami_handle.Refresh(s->mFFdev.get());
+		}
 		return true;
 	}
 
@@ -749,6 +808,7 @@ namespace usb_pad
 			TRANSLATE_NOOP("USB", "MOMO Racing"),
 			TRANSLATE_NOOP("USB", "MOMO Force"),
 			TRANSLATE_NOOP("USB", "SideWinder Force Feedback Wheel"),
+			TRANSLATE_NOOP("USB", "Konami USB Handle Controller"),
 		};
 		return subtypes;
 	}
@@ -888,6 +948,34 @@ namespace usb_pad
 					{"Z", TRANSLATE_NOOP("USB", "Z"), nullptr, InputBindingInfo::Type::Button, CID_START, GenericInputBinding::Start},
 					{"L1", TRANSLATE_NOOP("USB", "Left Paddle"), nullptr, InputBindingInfo::Type::Button, CID_L1, GenericInputBinding::L1},
 					{"R1", TRANSLATE_NOOP("USB", "Right Paddle"), nullptr, InputBindingInfo::Type::Button, CID_R1, GenericInputBinding::R1},
+					{"FFDevice", TRANSLATE_NOOP("USB", "Force Feedback"), nullptr, InputBindingInfo::Type::Device, 0, GenericInputBinding::Unknown},
+				};
+				return bindings;
+			}
+
+			case WT_KONAMI_HANDLE:
+			{
+				static constexpr const InputBindingInfo bindings[] = {
+					{"SteeringLeft", TRANSLATE_NOOP("USB", "Steering Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_L, GenericInputBinding::LeftStickLeft},
+					{"SteeringRight", TRANSLATE_NOOP("USB", "Steering Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_R, GenericInputBinding::LeftStickRight},
+					{"Throttle", TRANSLATE_NOOP("USB", "Throttle"), nullptr, InputBindingInfo::Type::HalfAxis, CID_THROTTLE, GenericInputBinding::R2},
+					{"Brake", TRANSLATE_NOOP("USB", "Brake"), nullptr, InputBindingInfo::Type::HalfAxis, CID_BRAKE, GenericInputBinding::L2},
+					{"L3", TRANSLATE_NOOP("USB", "Left Paddle"), nullptr, InputBindingInfo::Type::Button, CID_L3, GenericInputBinding::L1},
+					{"R3", TRANSLATE_NOOP("USB", "Right Paddle"), nullptr, InputBindingInfo::Type::Button, CID_R3, GenericInputBinding::R1},
+					{"DPadUp", TRANSLATE_NOOP("USB", "D-Pad Up"), nullptr, InputBindingInfo::Type::Button, CID_DPAD_UP, GenericInputBinding::DPadUp},
+					{"DPadDown", TRANSLATE_NOOP("USB", "D-Pad Down"), nullptr, InputBindingInfo::Type::Button, CID_DPAD_DOWN, GenericInputBinding::DPadDown},
+					{"DPadLeft", TRANSLATE_NOOP("USB", "D-Pad Left"), nullptr, InputBindingInfo::Type::Button, CID_DPAD_LEFT, GenericInputBinding::DPadLeft},
+					{"DPadRight", TRANSLATE_NOOP("USB", "D-Pad Right"), nullptr, InputBindingInfo::Type::Button, CID_DPAD_RIGHT, GenericInputBinding::DPadRight},
+					{"Cross", TRANSLATE_NOOP("USB", "Cross"), nullptr, InputBindingInfo::Type::Button, CID_CROSS, GenericInputBinding::Cross},
+					{"Square", TRANSLATE_NOOP("USB", "Square"), nullptr, InputBindingInfo::Type::Button, CID_SQUARE, GenericInputBinding::Square},
+					{"Circle", TRANSLATE_NOOP("USB", "Circle"), nullptr, InputBindingInfo::Type::Button, CID_CIRCLE, GenericInputBinding::Circle},
+					{"Triangle", TRANSLATE_NOOP("USB", "Triangle"), nullptr, InputBindingInfo::Type::Button, CID_TRIANGLE, GenericInputBinding::Triangle},
+					{"L1", TRANSLATE_NOOP("USB", "L1"), nullptr, InputBindingInfo::Type::Button, CID_L1, GenericInputBinding::L3},
+					{"R1", TRANSLATE_NOOP("USB", "R1"), nullptr, InputBindingInfo::Type::Button, CID_R1, GenericInputBinding::R3},
+					{"L2", TRANSLATE_NOOP("USB", "L2"), nullptr, InputBindingInfo::Type::Button, CID_L2, GenericInputBinding::Unknown}, // used L2 for brake
+					{"R2", TRANSLATE_NOOP("USB", "R2"), nullptr, InputBindingInfo::Type::Button, CID_R2, GenericInputBinding::Unknown}, // used R2 for throttle
+					{"Select", TRANSLATE_NOOP("USB", "Select"), nullptr, InputBindingInfo::Type::Button, CID_SELECT, GenericInputBinding::Select},
+					{"Start", TRANSLATE_NOOP("USB", "Start"), nullptr, InputBindingInfo::Type::Button, CID_START, GenericInputBinding::Start},
 					{"FFDevice", TRANSLATE_NOOP("USB", "Force Feedback"), nullptr, InputBindingInfo::Type::Device, 0, GenericInputBinding::Unknown},
 				};
 				return bindings;
