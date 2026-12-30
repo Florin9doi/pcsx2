@@ -1351,6 +1351,9 @@ struct Pcsx2Config
 		MemoryCardKeySource KeySource;
 		MemoryCardKey Key;
 
+		std::string gameStudioMode;
+		std::string gameStudioFile;
+
 		bool operator==(const McdOptions& right) const;
 		bool operator!=(const McdOptions& right) const;
 	};

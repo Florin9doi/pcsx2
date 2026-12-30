@@ -2259,6 +2259,9 @@ void Pcsx2Config::LoadSaveMemcards(SettingsWrapper& wrap)
 		wrap.Entry("MemoryCards", StringUtil::StdStringFromFormat("Multitap%u_Slot%u_Filename", mtport, mtslot).c_str(),
 			Mcd[slot].Filename, Mcd[slot].Filename);
 	}
+
+	wrap.Entry("MemoryCards", "GameStudioMode", Mcd[0].gameStudioMode, Mcd[0].gameStudioMode);
+	wrap.Entry("MemoryCards", "GameStudioFile", Mcd[0].gameStudioFile, Mcd[0].gameStudioFile);
 }
 
 std::string Pcsx2Config::FullpathToBios() const

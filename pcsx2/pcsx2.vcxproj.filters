@@ -1455,6 +1455,12 @@
       <Filter>System\Ps2\Iop\SIO\PAD</Filter>
     </ClCompile>
     <ClCompile Include="SPU2\ReverbResample.cpp" />
+    <ClCompile Include="SIO\GameStudio\GBCart.cpp">
+      <Filter>System\Ps2\Iop\SIO\PAD</Filter>
+    </ClCompile>
+    <ClCompile Include="SIO\GameStudio\GameStudio.cpp">
+      <Filter>System\Ps2\Iop\SIO\PAD</Filter>
+    </ClCompile>
     <ClCompile Include="SIO\Pad\PadPopn.cpp">
       <Filter>System\Ps2\Iop\SIO\PAD</Filter>
     </ClCompile>
@@ -2440,6 +2446,12 @@
       <Filter>System\Ps2\Iop\SIO</Filter>
     </ClInclude>
     <ClInclude Include="SIO\Pad\Pad.h">
+      <Filter>System\Ps2\Iop\SIO\PAD</Filter>
+    </ClInclude>
+    <ClInclude Include="SIO\GameStudio\GBCart.h">
+      <Filter>System\Ps2\Iop\SIO\PAD</Filter>
+    </ClInclude>
+    <ClInclude Include="SIO\GameStudio\GameStudio.h">
       <Filter>System\Ps2\Iop\SIO\PAD</Filter>
     </ClInclude>
     <ClInclude Include="SIO\Pad\PadPopn.h">

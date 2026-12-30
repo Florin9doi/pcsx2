@@ -132,6 +132,8 @@ set(pcsx2Sources
 	SIO/Sio.cpp
 	SIO/Sio2.cpp
 	SIO/Sio0.cpp
+	SIO/GameStudio/GBCart.cpp
+	SIO/GameStudio/GameStudio.cpp
 	SIO/Multitap/MultitapProtocol.cpp
 	SIO/Memcard/MemoryCardFile.cpp
 	SIO/Memcard/MemoryCardFolder.cpp
@@ -217,6 +219,8 @@ set(pcsx2Headers
 	SIO/Sio2.h
 	SIO/Sio0.h
 	SIO/SioTypes.h
+	SIO/GameStudio/GBCart.h
+	SIO/GameStudio/GameStudio.h
 	SIO/Multitap/MultitapProtocol.h
 	SIO/Memcard/MemoryCardFile.h
 	SIO/Memcard/MemoryCardFolder.h

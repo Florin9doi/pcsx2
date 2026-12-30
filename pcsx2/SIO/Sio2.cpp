@@ -5,6 +5,7 @@
 #include "FireWire/Devices/KonamiPython1.h"
 #include "IopDma.h"
 #include "Recording/InputRecording.h"
+#include "SIO/GameStudio/GameStudio.h"
 #include "SIO/Memcard/MemoryCardProtocol.h"
 #include "SIO/Multitap/MultitapProtocol.h"
 #include "SIO/Pad/Pad.h"
@@ -93,11 +94,13 @@ bool Sio2::Initialize()
 	}
 
 	mcd = &mcds[0][0];
+	GameStudio::Reset();
 	return true;
 }
 
 bool Sio2::Shutdown()
 {
+	GameStudio::Reset();
 	return true;
 }
 
@@ -482,7 +485,14 @@ void Sio2::Write(u8 data)
 
 		// Check the SIO mode
 		const u8 sioMode = g_Sio2FifoIn.front();
+
+
+		// Bit 1 of the port is set for the memory card slots.
+		if ((port & 2) && GameStudio::Transfer(port, g_Sio2FifoIn, g_Sio2FifoOut))
+			return;
+
 		g_Sio2FifoIn.pop_front();
+		port = port & 1;
 
 		switch (sioMode)
 		{
@@ -600,6 +610,8 @@ bool Sio2::DoState(StateWrapper& sw)
 
 	if (sw.IsReading())
 	{
+		GameStudio::AbortTransfer();
+
 		bool ejected = false;
 		for (u32 port = 0; port < SIO::PORTS && !ejected; port++)
 		{
