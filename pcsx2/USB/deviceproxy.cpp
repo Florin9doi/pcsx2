@@ -9,6 +9,7 @@
 #include "usb-hid/usb-hid.h"
 #include "usb-mic/usb-headset.h"
 #include "usb-mic/usb-mic.h"
+#include "usb-modem/usb-modem.h"
 #include "usb-msd/usb-msd.h"
 #include "usb-pad/usb-pad.h"
 #include "usb-pad/usb-train.h"
@@ -110,6 +111,7 @@ void RegisterDevice::Register()
 	inst.Add(DEVTYPE_PSP, new usb_psp::PspDevice());
 	inst.Add(DEVTYPE_PYTHON2, new usb_python2::Python2Device());
 	inst.Add(DEVTYPE_PERFECT_POOL_CAMERA, new usb_perfect_pool_camera::PerfectPoolCameraDevice());
+	inst.Add(DEVTYPE_MODEM, new usb_modem::ModemDevice());
 }
 
 void RegisterDevice::Unregister()

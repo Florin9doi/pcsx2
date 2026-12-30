@@ -3,6 +3,8 @@
 
 #pragma once
 #include <mutex>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "net.h"
@@ -22,6 +24,7 @@ class SocketAdapter : public NetAdapter
 	bool wsa_init = false;
 #endif
 	bool initialized = false;
+	std::optional<std::string> deviceOverride;
 	PacketReader::IP::IP_Address adapterIP;
 
 	ThreadSafeMap<Sessions::ConnectionKey, Sessions::BaseSession*> connections;
@@ -37,7 +40,8 @@ class SocketAdapter : public NetAdapter
 	std::mutex deleteRecvSentry;
 
 public:
-	SocketAdapter();
+	//device is the EthDevice setting unless the adapter is for something else than DEV9
+	explicit SocketAdapter(std::optional<std::string> device = std::nullopt);
 	virtual bool blocks();
 	virtual bool isInitialised();
 	//gets a packet.rv :true success
@@ -52,6 +56,8 @@ public:
 	static AdapterOptions GetAdapterOptions();
 
 private:
+	const std::string& GetDeviceName() const;
+
 	bool SendIP(PacketReader::IP::IP_Packet* ipPkt);
 	bool SendICMP(Sessions::ConnectionKey Key, PacketReader::IP::IP_Packet* ipPkt);
 	bool SendIGMP(Sessions::ConnectionKey Key, PacketReader::IP::IP_Packet* ipPkt);

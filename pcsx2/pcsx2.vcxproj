@@ -564,6 +564,10 @@
     <ClCompile Include="USB\usb-mic\audiodev-cubeb.cpp" />
     <ClCompile Include="USB\usb-mic\usb-headset.cpp" />
     <ClCompile Include="USB\usb-mic\usb-mic.cpp" />
+    <ClCompile Include="USB\usb-modem\modem-at.cpp" />
+    <ClCompile Include="USB\usb-modem\modem-ppp.cpp" />
+    <ClCompile Include="USB\usb-modem\modem-tcp.cpp" />
+    <ClCompile Include="USB\usb-modem\usb-modem.cpp" />
     <ClCompile Include="USB\usb-msd\usb-msd.cpp" />
     <ClCompile Include="USB\usb-perfect-pool-camera\perfect-pool-camera.cpp" />
     <ClCompile Include="USB\usb-pad\lg\lg_ff.cpp" />
@@ -1068,6 +1072,9 @@
     <ClInclude Include="USB\usb-mic\audiodev.h" />
     <ClInclude Include="USB\usb-mic\usb-headset.h" />
     <ClInclude Include="USB\usb-mic\usb-mic.h" />
+    <ClInclude Include="USB\usb-modem\modem-at.h" />
+    <ClInclude Include="USB\usb-modem\modem-line.h" />
+    <ClInclude Include="USB\usb-modem\usb-modem.h" />
     <ClInclude Include="USB\usb-msd\usb-msd.h" />
     <ClInclude Include="USB\usb-perfect-pool-camera\perfect-pool-camera.h" />
     <ClInclude Include="USB\usb-pad\lg\lg_ff.h" />

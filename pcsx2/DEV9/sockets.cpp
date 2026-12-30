@@ -106,16 +106,22 @@ AdapterOptions SocketAdapter::GetAdapterOptions()
 	return (AdapterOptions::DHCP_ForcedOn | AdapterOptions::DHCP_OverrideIP | AdapterOptions::DHCP_OverideSubnet | AdapterOptions::DHCP_OverideGateway);
 }
 
-SocketAdapter::SocketAdapter()
+const std::string& SocketAdapter::GetDeviceName() const
+{
+	return deviceOverride.has_value() ? deviceOverride.value() : EmuConfig.DEV9.EthDevice;
+}
+
+SocketAdapter::SocketAdapter(std::optional<std::string> device)
+	: deviceOverride{std::move(device)}
 {
 	bool foundAdapter;
 
 	AdapterUtils::Adapter adapter;
 	AdapterUtils::AdapterBuffer buffer;
 
-	if (strcmp(EmuConfig.DEV9.EthDevice.c_str(), "Auto") != 0)
+	if (GetDeviceName() != "Auto")
 	{
-		foundAdapter = AdapterUtils::GetAdapter(EmuConfig.DEV9.EthDevice, &adapter, &buffer);
+		foundAdapter = AdapterUtils::GetAdapter(GetDeviceName(), &adapter, &buffer);
 
 		if (!foundAdapter)
 		{
@@ -379,8 +385,8 @@ void SocketAdapter::reloadSettings()
 	AdapterUtils::Adapter adapter;
 	AdapterUtils::AdapterBuffer buffer;
 
-	if (strcmp(EmuConfig.DEV9.EthDevice.c_str(), "Auto") != 0)
-		foundAdapter = AdapterUtils::GetAdapter(EmuConfig.DEV9.EthDevice, &adapter, &buffer);
+	if (GetDeviceName() != "Auto")
+		foundAdapter = AdapterUtils::GetAdapter(GetDeviceName(), &adapter, &buffer);
 	else
 		foundAdapter = AdapterUtils::GetAdapterAuto(&adapter, &buffer);
 

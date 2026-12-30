@@ -1069,7 +1069,8 @@ QIcon USBDeviceWidget::getIcon() const
 		{"Gametrak", "gametrak-line"}, // Gametrak Device
 		{"RealPlay", "realplay-sphere-line"}, // RealPlay Device
 		{"TrainController", "train-line"}, // Train Controller
-		{"python2io", "keyboardmania-line"} // Python 2 IO Board
+		{"python2io", "keyboardmania-line"}, // Python 2 IO Board
+		{"modem", "global-line"} // Modem
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)
