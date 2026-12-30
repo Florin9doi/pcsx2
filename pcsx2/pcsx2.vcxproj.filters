@@ -1304,7 +1304,10 @@
     <ClCompile Include="USB\usb-pad\usb-realplay.cpp">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClCompile>
-    <ClCompile Include="USB\usb-pad\usb-pad.cpp">
+    <ClCompile Include="USB\usb-pad\usb-rhythm.cpp">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-pad\usb-wheel.cpp">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClCompile>
     <ClCompile Include="USB\usb-pad\usb-seamic.cpp">
@@ -2361,7 +2364,16 @@
     <ClInclude Include="USB\usb-pad\usb-realplay.h">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClInclude>
-    <ClInclude Include="USB\usb-pad\usb-pad.h">
+    <ClInclude Include="USB\usb-pad\usb-pad-ff.h">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-pad\usb-rhythm.h">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-pad\usb-seamic.h">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-pad\usb-wheel.h">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-pad\usb-train.h">
