@@ -2,23 +2,32 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "FireWire/deviceproxy.h"
+#include "FireWire/FireWire.h"
 #include "FireWire/Devices/HDD.h"
 #include "FireWire/Devices/KonamiPython1.h"
 
 #include "Host.h"
+#include "common/Console.h"
 #include "common/SettingsInterface.h"
 #include <algorithm>
+#include <array>
 
 namespace FireWire
 {
 	namespace
 	{
 		constexpr const char* FIREWIRE_CONFIG_SECTION = "FireWire";
-		constexpr const char* FIREWIRE_DEVICE_KEY = "Device";
+		constexpr const char* FIREWIRE_SLOT_TYPE_KEY = "Type";
 		constexpr const char* FIREWIRE_DEVICE_NONE = "None";
 		constexpr const char* FIREWIRE_P1IO_DEVICE = "KonamiPython1";
 		constexpr const char* FIREWIRE_HDD_DEVICE = "HDD";
 		constexpr const char* FIREWIRE_DEFAULT_DEVICE = FIREWIRE_HDD_DEVICE;
+
+		// One section per i.LINK slot, mirroring the USB1/USB2 layout. Bindings stay in FIREWIRE_CONFIG_SECTION,
+		// their keys are already prefixed by the device type.
+		constexpr std::array<const char*, NUM_DEVS> FIREWIRE_SLOT_SECTIONS = {{"FireWire1", "FireWire2", "FireWire3"}};
+		// Slot 2 defaults to the HDD so an unconfigured setup attaches the same device as before slots existed.
+		constexpr std::array<const char*, NUM_DEVS> FIREWIRE_SLOT_DEFAULT_TYPES = {{FIREWIRE_DEVICE_NONE, FIREWIRE_HDD_DEVICE, FIREWIRE_DEVICE_NONE}};
 
 		const FireWireDeviceProxy* s_active_device_proxy = nullptr;
 		FireWireDevice* s_active_device = nullptr;
@@ -193,17 +202,56 @@ namespace FireWire
 		return FIREWIRE_CONFIG_SECTION;
 	}
 
-	std::string GetConfigDevice(const SettingsInterface& si)
+	const char* GetConfigSlotSection(u32 slot)
 	{
-		std::string device = si.GetStringValue(FIREWIRE_CONFIG_SECTION, FIREWIRE_DEVICE_KEY, FIREWIRE_DEFAULT_DEVICE);
-		if (device.empty())
-			device = FIREWIRE_DEFAULT_DEVICE;
-		return device;
+		return slot < NUM_DEVS ? FIREWIRE_SLOT_SECTIONS[slot] : "";
 	}
 
-	void SetConfigDevice(SettingsInterface& si, const char* devname)
+	const char* GetConfigSlotDefaultType(u32 slot)
 	{
-		si.SetStringValue(FIREWIRE_CONFIG_SECTION, FIREWIRE_DEVICE_KEY, devname ? devname : FIREWIRE_DEFAULT_DEVICE);
+		return slot < NUM_DEVS ? FIREWIRE_SLOT_DEFAULT_TYPES[slot] : FIREWIRE_DEVICE_NONE;
+	}
+
+	static std::string ReadSlotType(const SettingsInterface* si, u32 slot)
+	{
+		const char* section = GetConfigSlotSection(slot);
+		const char* default_type = GetConfigSlotDefaultType(slot);
+		std::string type = si ? si->GetStringValue(section, FIREWIRE_SLOT_TYPE_KEY, default_type) :
+			Host::GetStringSettingValue(section, FIREWIRE_SLOT_TYPE_KEY, default_type);
+		if (type.empty())
+			type = FIREWIRE_DEVICE_NONE;
+		return type;
+	}
+
+	std::string GetConfigSlotType(const SettingsInterface& si, u32 slot)
+	{
+		return ReadSlotType(&si, slot);
+	}
+
+	// Picks the device type the bus will attach. Only one remote node is emulated for now,
+	// so the first slot with a known device wins and the rest are reported through ignored_slots.
+	static std::string GetSelectedDeviceType(const SettingsInterface* si, u32* ignored_slots = nullptr)
+	{
+		if (ignored_slots)
+			*ignored_slots = 0;
+
+		if (!s_config_device_override.empty())
+			return s_config_device_override;
+
+		std::string selected = FIREWIRE_DEVICE_NONE;
+		for (u32 slot = 0; slot < NUM_DEVS; slot++)
+		{
+			std::string type = ReadSlotType(si, slot);
+			if (type == FIREWIRE_DEVICE_NONE || !RegisterDevice::instance().Device(type))
+				continue;
+
+			if (selected == FIREWIRE_DEVICE_NONE)
+				selected = std::move(type);
+			else if (ignored_slots)
+				(*ignored_slots)++;
+		}
+
+		return selected;
 	}
 
 	void SetConfigDeviceOverride(const char* devname)
@@ -221,15 +269,13 @@ namespace FireWire
 		return RegisterDevice::instance().Device(FIREWIRE_P1IO_DEVICE);
 	}
 
-	static const FireWireDeviceProxy* GetConfiguredDeviceProxy(const SettingsInterface* si)
+	static const FireWireDeviceProxy* GetConfiguredDeviceProxy(const SettingsInterface* si, u32* ignored_slots = nullptr)
 	{
-		const std::string device = !s_config_device_override.empty() ? s_config_device_override :
-			(si ? GetConfigDevice(*si) : Host::GetStringSettingValue(FIREWIRE_CONFIG_SECTION, FIREWIRE_DEVICE_KEY, FIREWIRE_DEFAULT_DEVICE));
+		const std::string device = GetSelectedDeviceType(si, ignored_slots);
 		if (device == FIREWIRE_DEVICE_NONE)
 			return nullptr;
 
-		const FireWireDeviceProxy* proxy = RegisterDevice::instance().Device(device);
-		return proxy ? proxy : GetDefaultDeviceProxy();
+		return RegisterDevice::instance().Device(device);
 	}
 
 	std::string GetConfigSubKey(std::string_view bind_name)
@@ -315,7 +361,13 @@ namespace FireWire
 
 	std::unique_ptr<FireWireDevice> CreateConfiguredDevice(const FireWireDeviceProxy** proxy)
 	{
-		const FireWireDeviceProxy* selected_proxy = GetConfiguredDeviceProxy(nullptr);
+		u32 ignored_slots = 0;
+		const FireWireDeviceProxy* selected_proxy = GetConfiguredDeviceProxy(nullptr, &ignored_slots);
+		if (ignored_slots > 0)
+		{
+			Console.Warning("FireWire: only one i.LINK device can be attached for now, using '%s' and ignoring %u other slot(s).",
+				selected_proxy ? selected_proxy->Name() : "None", ignored_slots);
+		}
 		if (proxy)
 			*proxy = selected_proxy;
 		return selected_proxy ? selected_proxy->CreateDevice() : nullptr;
@@ -367,7 +419,8 @@ namespace FireWire
 
 	void CopyConfiguration(SettingsInterface* dest_si, const SettingsInterface& src_si, bool copy_bindings)
 	{
-		dest_si->CopyStringValue(src_si, FIREWIRE_CONFIG_SECTION, FIREWIRE_DEVICE_KEY);
+		for (u32 slot = 0; slot < NUM_DEVS; slot++)
+			dest_si->CopyStringValue(src_si, GetConfigSlotSection(slot), FIREWIRE_SLOT_TYPE_KEY);
 
 		RegisterDevice::Register();
 		for (const auto& it : RegisterDevice::instance().Map())
@@ -377,5 +430,7 @@ namespace FireWire
 	void SetDefaultConfiguration(SettingsInterface* si)
 	{
 		si->ClearSection(FIREWIRE_CONFIG_SECTION);
+		for (u32 slot = 0; slot < NUM_DEVS; slot++)
+			si->ClearSection(GetConfigSlotSection(slot));
 	}
 } // namespace FireWire

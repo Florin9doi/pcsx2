@@ -33,11 +33,13 @@ void FWmixSubboardAudio(s32* left, s32* right);
 
 namespace FireWire
 {
-	// KonamiPython1, SBP2 HDD, Networked "hub" with multiple clients
+	// Configurable i.LINK device slots, each one selects a device type (KonamiPython1, HDD or None).
+	// The bus emulation currently attaches only one remote node: the first slot that is not None.
 	constexpr u8 NUM_DEVS = 3;
 	const char* GetConfigSection();
-	std::string GetConfigDevice(const SettingsInterface& si);
-	void SetConfigDevice(SettingsInterface& si, const char* devname);
+	const char* GetConfigSlotSection(u32 slot);
+	const char* GetConfigSlotDefaultType(u32 slot);
+	std::string GetConfigSlotType(const SettingsInterface& si, u32 slot);
 	void SetConfigDeviceOverride(const char* devname);
 	std::string GetConfigSubKey(std::string_view bind_name);
 	std::string GetConfigSubKey(const SettingsInterface& si, std::string_view bind_name);

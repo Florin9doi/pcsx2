@@ -73,8 +73,9 @@ namespace FireWire
 	};
 
 	const char* GetConfigSection();
-	std::string GetConfigDevice(const SettingsInterface& si);
-	void SetConfigDevice(SettingsInterface& si, const char* devname);
+	const char* GetConfigSlotSection(u32 slot);
+	const char* GetConfigSlotDefaultType(u32 slot);
+	std::string GetConfigSlotType(const SettingsInterface& si, u32 slot);
 	std::string GetConfigSubKey(std::string_view bind_name);
 	std::string GetConfigSubKey(const SettingsInterface& si, std::string_view bind_name);
 	std::vector<std::pair<const char*, const char*>> GetDeviceTypes();

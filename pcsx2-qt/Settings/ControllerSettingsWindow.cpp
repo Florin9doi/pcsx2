@@ -494,16 +494,12 @@ void ControllerSettingsWindow::createWidgets()
 	}
 
 	// FireWire devices
-	setStringValue("Firewire1", "Type", "KonamiPython1");
-	setStringValue("Firewire2", "Type", "HDD");
-	setStringValue("Firewire3", "Type", "None");
 	for (u32 port = 0; port < FireWire::NUM_DEVS; port++)
 	{
 		m_firewire_binding[port] = new FireWireDeviceWidget(m_ui.settingsContainer, this, port);
 		m_ui.settingsContainer->addWidget(m_firewire_binding[port]);
-		
-		const std::string dtype(getStringValue(fmt::format("Firewire{}", port + 1).c_str(), "Type", "None"));
-		const QString display_name(qApp->translate("Firewire", FireWire::GetDeviceName(dtype)));
+
+		const QString display_name(qApp->translate("FireWire", FireWire::GetDeviceName(m_firewire_binding[port]->getDeviceType())));
 
 		QListWidgetItem* item = new QListWidgetItem();
 		item->setText(tr("i.LINK Dev %1\n%2").arg(port + 1).arg(display_name));
@@ -571,6 +567,23 @@ void ControllerSettingsWindow::updateListDescription(u32 port, USBDeviceWidget* 
 			const QString display_name(qApp->translate("USB", USB::GetDeviceName(dtype)));
 
 			item->setText(tr("USB Port %1\n%2").arg(port + 1).arg(display_name));
+			item->setIcon(widget->getIcon());
+			break;
+		}
+	}
+}
+
+void ControllerSettingsWindow::updateListDescription(u32 port, FireWireDeviceWidget* widget)
+{
+	const u32 item_id = static_cast<u32>(MAX_PORTS) + static_cast<u32>(USB::NUM_PORTS) + port;
+	for (int i = 0; i < m_ui.settingsCategory->count(); i++)
+	{
+		QListWidgetItem* item = m_ui.settingsCategory->item(i);
+		const QVariant data(item->data(Qt::UserRole));
+		if (data.metaType().id() == QMetaType::UInt && data.toUInt() == item_id)
+		{
+			const QString display_name(qApp->translate("FireWire", FireWire::GetDeviceName(widget->getDeviceType())));
+			item->setText(tr("i.LINK Dev %1\n%2").arg(port + 1).arg(display_name));
 			item->setIcon(widget->getIcon());
 			break;
 		}

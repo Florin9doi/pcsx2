@@ -27,13 +27,16 @@ public:
 
 	__fi ControllerSettingsWindow* getDialog() const { return m_dialog; }
 	__fi const std::string& getConfigSection() const { return m_config_section; }
+	__fi const std::string& getDeviceType() const { return m_device_type; }
 
 private Q_SLOTS:
+	void onTypeChanged();
 	void onBindingsClicked();
 	void onAutomaticBindingClicked();
 	void onClearBindingsClicked();
 
 private:
+	void populateDeviceTypes();
 	void populatePages();
 	void updateHeaderToolButtons();
 	void initializeBindingWidgets();

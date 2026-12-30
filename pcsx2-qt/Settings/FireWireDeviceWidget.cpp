@@ -11,6 +11,7 @@
 
 #include "QtHost.h"
 #include "QtUtils.h"
+#include "Settings/ControllerSettingWidgetBinder.h"
 #include "Settings/ControllerSettingsWindow.h"
 #include "Settings/InputBindingWidget.h"
 
@@ -23,14 +24,19 @@
 FireWireDeviceWidget::FireWireDeviceWidget(QWidget* parent, ControllerSettingsWindow* dialog, u32 port)
 	: QWidget(parent)
 	, m_dialog(dialog)
-	, m_config_section(fmt::format("Firewire{}", port + 1))
+	, m_config_section(FireWire::GetConfigSlotSection(port))
 	, m_port_number(port)
 {
 	m_ui.setupUi(this);
 	m_ui.groupBox->setTitle(tr("i.LINK Dev %1").arg(port + 1));
-	
+
+	populateDeviceTypes();
 	populatePages();
 
+	ControllerSettingWidgetBinder::BindWidgetToInputProfileString(
+		m_dialog->getProfileSettingsInterface(), m_ui.deviceType, m_config_section, "Type", FireWire::GetConfigSlotDefaultType(port));
+
+	connect(m_ui.deviceType, &QComboBox::currentIndexChanged, this, &FireWireDeviceWidget::onTypeChanged);
 	connect(m_ui.bindings, &QPushButton::clicked, this, &FireWireDeviceWidget::onBindingsClicked);
 	connect(m_ui.automaticBinding, &QPushButton::clicked, this, &FireWireDeviceWidget::onAutomaticBindingClicked);
 	connect(m_ui.clearBindings, &QPushButton::clicked, this, &FireWireDeviceWidget::onClearBindingsClicked);
@@ -42,25 +48,27 @@ FireWireDeviceWidget::~FireWireDeviceWidget() = default;
 
 QIcon FireWireDeviceWidget::getIcon() const
 {
-	static constexpr const char* icons[][2] = {
-		{"KonamiPython1", "keyboardmania-line"},
-		{"HDD", "msd-line"}
-	};
+	const char* icon_name = FireWire::GetDeviceIconName(m_device_type);
+	return QIcon::fromTheme((icon_name && *icon_name) ? icon_name : "i.link-off-line");
+}
 
-	for (size_t i = 0; i < std::size(icons); i++)
-	{
-		if (m_device_type == icons[i][0])
-			return QIcon::fromTheme(icons[i][1]);
-	}
+void FireWireDeviceWidget::populateDeviceTypes()
+{
+	for (const auto& [name, display_name] : FireWire::GetDeviceTypes())
+		m_ui.deviceType->addItem(qApp->translate("FireWire", display_name), QString::fromUtf8(name));
+}
 
-	return QIcon::fromTheme("i.link-off-line");
+void FireWireDeviceWidget::onTypeChanged()
+{
+	populatePages();
+	updateHeaderToolButtons();
+	m_dialog->updateListDescription(m_port_number, this);
 }
 
 void FireWireDeviceWidget::populatePages()
 {
-	m_device_type = m_dialog->getStringValue(m_config_section.c_str(), "Type", "None");
-	m_ui.deviceLabel->setText(QString::fromUtf8(m_device_type));
-	
+	m_device_type = m_dialog->getStringValue(m_config_section.c_str(), "Type", FireWire::GetConfigSlotDefaultType(m_port_number));
+
 	if (m_bindings_widget)
 	{
 		m_ui.stackedWidget->removeWidget(m_bindings_widget);
@@ -81,14 +89,19 @@ void FireWireDeviceWidget::populatePages()
 void FireWireDeviceWidget::updateHeaderToolButtons()
 {
 	const QWidget* current_widget = m_ui.stackedWidget->currentWidget();
+	const bool is_bindings = (m_bindings_widget && current_widget == m_bindings_widget);
 	const QSignalBlocker bindings_sb(m_ui.bindings);
-	m_ui.bindings->setChecked(current_widget == m_bindings_widget);
-	m_ui.automaticBinding->setEnabled(current_widget == m_bindings_widget);
-	m_ui.clearBindings->setEnabled(current_widget == m_bindings_widget);
+	m_ui.bindings->setEnabled(m_bindings_widget != nullptr);
+	m_ui.bindings->setChecked(is_bindings);
+	m_ui.automaticBinding->setEnabled(is_bindings);
+	m_ui.clearBindings->setEnabled(is_bindings);
 }
 
 void FireWireDeviceWidget::onBindingsClicked()
 {
+	if (!m_bindings_widget)
+		return;
+
 	m_ui.stackedWidget->setCurrentWidget(m_bindings_widget);
 	updateHeaderToolButtons();
 }
@@ -161,7 +174,7 @@ void FireWireDeviceWidget::initializeBindingWidgets()
 		const std::string key = io_mode.isEmpty() ? FireWire::GetP1IOUniversalConfigSubKey(binding_name.toStdString()) :
 			FireWire::GetP1IOConfigSubKey(io_mode.toStdString(), binding_name.toStdString());
 
-		widget->initialize(sif, InputBindingInfo::Type::Button, getConfigSection(), key);
+		widget->initialize(sif, InputBindingInfo::Type::Button, FireWire::GetConfigSection(), key);
 	}
 }
 

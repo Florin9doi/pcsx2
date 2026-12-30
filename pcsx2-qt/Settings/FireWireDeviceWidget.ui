@@ -22,9 +22,7 @@
       <item>
        <layout class="QHBoxLayout" name="deviceLayout">
         <item>
-         <widget class="QLabel" name="deviceLabel">
-          <property name="text"><string>Device Name</string></property>
-         </widget>
+         <widget class="QComboBox" name="deviceType"/>
         </item>
         <item>
          <widget class="QToolButton" name="bindings">
@@ -82,6 +80,7 @@
   </customwidget>
  </customwidgets>
  <tabstops>
+  <tabstop>deviceType</tabstop>
   <tabstop>bindings</tabstop>
   <tabstop>automaticBinding</tabstop>
   <tabstop>clearBindings</tabstop>

@@ -56,6 +56,7 @@ public:
 
 	void updateListDescription(u32 global_slot, ControllerBindingWidget* widget);
 	void updateListDescription(u32 port, USBDeviceWidget* widget);
+	void updateListDescription(u32 port, FireWireDeviceWidget* widget);
 
 	// Helper functions for updating setting values globally or in the profile.
 	bool getBoolValue(const char* section, const char* key, bool default_value) const;
