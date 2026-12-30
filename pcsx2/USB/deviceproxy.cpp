@@ -8,6 +8,7 @@
 #include "usb-link/usb-link.h"
 #include "usb-mic/usb-headset.h"
 #include "usb-mic/usb-mic.h"
+#include "usb-mic/usb-voice.h"
 #include "usb-modem/usb-modem.h"
 #include "usb-msd/usb-msd.h"
 #include "usb-pad/usb-buzz.h"
@@ -125,6 +126,7 @@ void RegisterDevice::Register()
 	inst.Add(DEVTYPE_HEAD_TRACKER, new usb_pad::HeadTrackerDevice());
 	inst.Add(DEVTYPE_PACHISLOT, new usb_pad::PachiSlotDevice());
 	inst.Add(DEVTYPE_RADIO, new usb_radio::RadioDevice());
+	inst.Add(DEVTYPE_VOICE_RECOGNITION, new usb_mic::VoiceDevice());
 }
 
 void RegisterDevice::Unregister()

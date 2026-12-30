@@ -1127,7 +1127,8 @@ QIcon USBDeviceWidget::getIcon() const
 		{"FlightStickController", "controller-line"}, // Hori FlightStick
 		{"HeadTracker", "headset-line"}, // Head Tracker (PUD-J5A)
 		{"PachiSlot", "controller-line"}, // Pachi-Slot Controller
-		{"FMRadio", "volume-up-line"} // FM Radio
+		{"FMRadio", "volume-up-line"}, // FM Radio
+		{"VoiceRecognition", "mic-line"} // Voice Recognition (Taito)
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)

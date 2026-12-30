@@ -1310,6 +1310,9 @@
     <ClCompile Include="USB\usb-radio\usb-radio.cpp">
       <Filter>System\Ps2\USB\usb-radio</Filter>
     </ClCompile>
+    <ClCompile Include="USB\usb-mic\usb-voice.cpp">
+      <Filter>System\Ps2\USB\usb-mic</Filter>
+    </ClCompile>
     <ClCompile Include="USB\usb-pad\usb-gametrak.cpp">
       <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClCompile>
@@ -2381,6 +2384,12 @@
     </ClInclude>
     <ClInclude Include="USB\usb-radio\usb-radio.h">
       <Filter>System\Ps2\USB\usb-radio</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-mic\usb-voice-words.h">
+      <Filter>System\Ps2\USB\usb-mic</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-mic\usb-voice.h">
+      <Filter>System\Ps2\USB\usb-mic</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-pad\usb-gametrak.h">
       <Filter>System\Ps2\USB\usb-pad</Filter>

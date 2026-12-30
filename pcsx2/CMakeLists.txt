@@ -415,6 +415,7 @@ set(pcsx2USBSources
 	USB/qemu-usb/input-keymap-qcode-to-qnum.cpp
 	USB/qemu-usb/usb-ohci.cpp
 	USB/shared/ringbuffer.cpp
+	USB/usb-mic/usb-voice.cpp
 	USB/usb-pad/usb-headtracker.cpp
 	USB/usb-pad/usb-pachislot.cpp
 	USB/usb-perfect-pool-camera/perfect-pool-camera.cpp
@@ -477,6 +478,8 @@ set(pcsx2USBHeaders
 	USB/qemu-usb/queue.h
 	USB/qemu-usb/qusb.h
 	USB/shared/ringbuffer.h
+	USB/usb-mic/usb-voice-words.h
+	USB/usb-mic/usb-voice.h
 	USB/usb-pad/usb-headtracker.h
 	USB/usb-pad/usb-pachislot.h
 	USB/usb-perfect-pool-camera/perfect-pool-camera.h
