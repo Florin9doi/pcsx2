@@ -200,9 +200,31 @@ static void cpuTlbFault(u32 addr, u32 bd, u32 excode, bool refill)
 	cpuException(excode, bd, refill);
 }
 
+// A miss is a TLB Invalid (common vector) and not a refill when an entry matches the address but the
+// half it selects has V=0. The vtlb normally tells them apart by mapping such halves to their own handler,
+// but it doesn't put them over pages which another entry maps, so look the entry up here as well.
+// (Idea from parallel-ps2 0f01e81, all page sizes.)
+static bool cpuTlbMissMatchesInvalid(u32 addr)
+{
+	const u32 asid = cpuRegs.CP0.n.EntryHi & 0xff;
+	for (const tlbs& t : tlb)
+	{
+		if (t.isSPR())
+			continue;
+		if ((((addr >> 13) & ~t.Mask()) << 13) != t.VPN2())
+			continue;
+		if (!t.isGlobal() && t.EntryHi.ASID != asid)
+			continue;
+
+		// The bit above the page offset selects EntryLo0 or EntryLo1.
+		return !((addr & ((t.Mask() + 1) << 12)) ? t.EntryLo1.V : t.EntryLo0.V);
+	}
+	return false;
+}
+
 void cpuTlbMiss(u32 addr, u32 bd, u32 excode)
 {
-	cpuTlbFault(addr, bd, excode, true);
+	cpuTlbFault(addr, bd, excode, !cpuTlbMissMatchesInvalid(addr));
 }
 
 void cpuTlbMissR(u32 addr, u32 bd) {
