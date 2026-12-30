@@ -1,0 +1,35 @@
+diff --git a/pcsx2/DEV9/DEV9.cpp b/pcsx2/DEV9/DEV9.cpp
+index 2680c9848..8f7ec4490 100644
+--- a/pcsx2/DEV9/DEV9.cpp
++++ b/pcsx2/DEV9/DEV9.cpp
+@@ -857,7 +857,7 @@ void SpeedWrite(u32 addr, u16 value, int width)
+ u8 DEV9read8(u32 addr)
+ {
+ 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
+-		return 0;
++		return (addr == DEV9_R_REV) ? 0x32 : 0;
+ 
+ 	if (addr >= ATA_DEV9_HDD_BASE && addr < ATA_DEV9_HDD_END)
+ 	{
+diff --git a/pcsx2/Memory.cpp b/pcsx2/Memory.cpp
+index 1e506f9a9..2ca3bf28f 100644
+--- a/pcsx2/Memory.cpp
++++ b/pcsx2/Memory.cpp
+@@ -280,7 +280,7 @@ void ba0W16(u32 mem, u16 value)
+ 		}
+ 		else if (s_ba[masked_mem] & 0x80) // Start executing
+ 		{
+-			if (s_ba[0x2] == 0x43) // Write Mode
++			if (s_ba[0x2] == 0x42) // Write Mode
+ 			{
+ 				int size = (s_ba[masked_mem] & 0xF);
+ 				s_ba_current_reg = s_ba[0x10];
+@@ -295,7 +295,7 @@ void ba0W16(u32 mem, u16 value)
+ 				s_ba_command_executing = true;
+ 				s_ba_error_detected = false;
+ 			}
+-			else if (s_ba[0x2] == 0x42) // Read Mode
++			else if (s_ba[0x2] == 0x43) // Read Mode
+ 			{
+ 				int size = (s_ba[masked_mem] & 0xF);
+ 
