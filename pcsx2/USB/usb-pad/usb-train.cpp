@@ -8,6 +8,7 @@
 #include "IconsFontAwesome.h"
 #include "IconsPromptFont.h"
 #include "Input/InputManager.h"
+#include "SIO/Pad/PadTrain.h"
 #include "StateWrapper.h"
 #include "USB/deviceproxy.h"
 #include "USB/USB.h"
@@ -146,6 +147,8 @@ namespace usb_pad
 			case MASTER_CONTROLLER:
 			{
 				static constexpr const InputBindingInfo bindings[] = {
+					{"Power", TRANSLATE_NOOP("USB", "Power"), ICON_PF_LEFT_ANALOG_DOWN, InputBindingInfo::Type::Axis, CID_TC_POWER, GenericInputBinding::LeftStickDown},
+					{"Brake", TRANSLATE_NOOP("USB", "Brake"), ICON_PF_LEFT_ANALOG_UP, InputBindingInfo::Type::Axis, CID_TC_BRAKE, GenericInputBinding::LeftStickUp},
 					{"PowerUp", TRANSLATE_NOOP("USB", "Power Up"), nullptr, InputBindingInfo::Type::Button, CID_TC_POWER_UP, GenericInputBinding::R1},
 					{"PowerDown", TRANSLATE_NOOP("USB", "Power Down"), nullptr, InputBindingInfo::Type::Button, CID_TC_POWER_DOWN, GenericInputBinding::L1},
 					{"ReverserUp", TRANSLATE_NOOP("USB", "Reverser Up"), nullptr, InputBindingInfo::Type::Button, CID_TC_REVERSER_UP, GenericInputBinding::R2},
@@ -566,6 +569,23 @@ namespace usb_pad
 			reverser--;
 	}
 
+	void TrainDeviceState::UpdateHandleAxes(u8 max_power, u8 max_brake)
+	{
+		// The handle starts at the emergency brake, followed by the brake notches, neutral and the power notches.
+		const s8 neutral = max_brake + 1;
+		const u8 power = PadTrain::AxisToNotch(data.power / 255.0f, power_axis, max_power);
+		const u8 brake = PadTrain::AxisToNotch(data.brake / 255.0f, brake_axis, neutral);
+
+		// Only movements count, the handle can also be moved with the buttons.
+		if (power != power_axis || brake != brake_axis)
+			handle = (brake != 0) ? (neutral - brake) : (neutral + power);
+		power_axis = power;
+		brake_axis = brake;
+
+		// The number of notches can change while the game runs.
+		handle = std::min<s8>(handle, neutral + max_power);
+	}
+
 	static void train_handle_data(USBDevice* dev, USBPacket* p)
 	{
 		TrainDeviceState* s = USB_CONTAINER_OF(dev, TrainDeviceState, dev);
@@ -654,6 +674,7 @@ namespace usb_pad
 					break;
 				} // else bulk in
 
+				s->UpdateHandleAxes(s->power_notches, s->brake_notches);
 				s->UpdateHandles(s->power_notches, s->brake_notches);
 
 				char data[100];

@@ -102,6 +102,7 @@ namespace usb_pad
 		void Reset();
 		void UpdateHatSwitch() noexcept;
 		void UpdateHandles(u8 max_power, u8 max_brake);
+		void UpdateHandleAxes(u8 max_power, u8 max_brake);
 
 		USBDevice dev{};
 		USBDesc desc{};
@@ -135,6 +136,7 @@ namespace usb_pad
 
 		u16 prev_buttons;
 		s8 last_handle = -1, handle = 0;
+		u8 power_axis = 0, brake_axis = 0; // notches of the axes when they moved the handle
 		s8 last_reverser = -1, reverser = 1;
 	};
 
