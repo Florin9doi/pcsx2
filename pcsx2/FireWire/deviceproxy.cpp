@@ -5,6 +5,7 @@
 #include "FireWire/FireWire.h"
 #include "FireWire/Devices/HDD.h"
 #include "FireWire/Devices/KonamiPython1.h"
+#include "FireWire/Devices/P2PLink.h"
 
 #include "Host.h"
 #include "common/Console.h"
@@ -58,6 +59,20 @@ namespace FireWire
 	}
 
 	void FireWireDevice::MixAudio(s32* left, s32* right)
+	{
+	}
+
+	bool FireWireDevice::GetBusTopology(BusTopology* topology) const
+	{
+		return false;
+	}
+
+	bool FireWireDevice::TransmitAsyncPacket(const u32* quads, u32 quad_count, u32* ack)
+	{
+		return false;
+	}
+
+	void FireWireDevice::LocalBusResetRequested()
 	{
 	}
 
@@ -153,6 +168,7 @@ namespace FireWire
 
 		inst.Add(DEVTYPE_KONAMI_PYTHON1, new Devices::KonamiPython1DeviceProxy());
 		inst.Add(DEVTYPE_HDD, new Devices::HDDDeviceProxy());
+		inst.Add(DEVTYPE_P2P_LINK, new Devices::P2PLinkDeviceProxy());
 	}
 
 	void RegisterDevice::Unregister()

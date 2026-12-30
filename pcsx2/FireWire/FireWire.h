@@ -33,7 +33,7 @@ void FWmixSubboardAudio(s32* left, s32* right);
 
 namespace FireWire
 {
-	// Configurable i.LINK device slots, each one selects a device type (KonamiPython1, HDD or None).
+	// Configurable i.LINK device slots, each one selects a device type (KonamiPython1, HDD, P2PLink or None).
 	// The bus emulation currently attaches only one remote node: the first slot that is not None.
 	constexpr u8 NUM_DEVS = 3;
 	const char* GetConfigSection();

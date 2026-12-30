@@ -82,6 +82,7 @@ set(pcsx2Sources
 	FireWire/deviceproxy.cpp
 	FireWire/Devices/HDD.cpp
 	FireWire/Devices/KonamiPython1.cpp
+	FireWire/Devices/P2PLink.cpp
 	FiFo.cpp
 	FPU.cpp
 	GameList.cpp
@@ -179,6 +180,7 @@ set(pcsx2Headers
 	FireWire/deviceproxy.h
 	FireWire/Devices/HDD.h
 	FireWire/Devices/KonamiPython1.h
+	FireWire/Devices/P2PLink.h
 	GameDatabase.h
 	Elfheader.h
 	GameList.h

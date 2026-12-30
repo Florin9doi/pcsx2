@@ -54,8 +54,35 @@ namespace
 	constexpr u32 REMOTE_RESPONSE_SPEED = 2;
 	constexpr u32 IEEE1394_ACK_COMPLETE = 1;
 	constexpr u32 IEEE1394_ACK_PEND = 2;
-	constexpr u32 LOCAL_NODE_ID = 0xffc0 | LOCAL_PHY_ID;
-	constexpr u32 LOCAL_NODE_ID_REGISTER = (0x3ffu << 22) | (LOCAL_PHY_ID << 16) | 1u;
+	constexpr u32 LOCAL_BUS_ID = 0x3ff;
+	constexpr u32 FW_INTR0_AckMiss = 0x00002000;
+
+	// Bus layout used for self-ID and the local node id. Without a bus-level device this is the original
+	// two node bus: one remote device at PHY 0 and the PS2 as root at PHY 1.
+	FireWire::BusTopology s_topology = {2, LOCAL_PHY_ID};
+	bool s_bus_device = false;
+	// tlabels of block writes sent through the PHTs, their responses are consumed by the PHT and not by the driver.
+	s32 s_pht_pending_tlabel[2] = {-1, -1};
+
+	u32 LocalPhyId()
+	{
+		return s_topology.local_phy_id;
+	}
+
+	u32 LocalNodeId()
+	{
+		return (LOCAL_BUS_ID << 6) | LocalPhyId();
+	}
+
+	u32 LocalNodeIdRegister()
+	{
+		return (LOCAL_BUS_ID << 22) | (LocalPhyId() << 16) | 1u;
+	}
+
+	bool IsLocalRoot()
+	{
+		return LocalPhyId() + 1 == s_topology.node_count;
+	}
 
 	struct PendingDbufDmaWrite
 	{
@@ -181,7 +208,7 @@ namespace
 	void InitializePhyRegisters()
 	{
 		std::memset(phyregs, 0, sizeof(phyregs));
-		phyregs[0x00] = static_cast<u8>((LOCAL_PHY_ID << 2) | 0x03); // physical ID, root, powered.
+		phyregs[0x00] = static_cast<u8>((LocalPhyId() << 2) | (IsLocalRoot() ? 0x02 : 0x00) | 0x01); // physical ID, root, powered.
 		phyregs[0x01] = 0x3f;                                      // normal gap count.
 		phyregs[0x02] = 0x03;                                      // expose three PHY ports.
 		phyregs[0x03] = 0x40;                                      // S400 max speed.
@@ -200,26 +227,63 @@ namespace
 			| (port0 << 6) | (port1 << 4) | (port2 << 2);
 	}
 
+	void UpdateTopology()
+	{
+		FireWire::BusTopology topology;
+		s_bus_device = s_active_device && s_active_device->GetBusTopology(&topology) && topology.node_count > 0 &&
+			topology.local_phy_id < topology.node_count && topology.node_count <= 63;
+		s_topology = s_bus_device ? topology : FireWire::BusTopology{2, LOCAL_PHY_ID};
+	}
+
+	// Self-ID of one node in a daisy chain 0 - 1 - ... - (n-1). Higher PHY ids are parents, the last node is the root.
+	u32 BuildChainSelfIdQuad(u32 phy_id, u32 node_count)
+	{
+		if (node_count <= 1)
+			return BuildSelfIdQuad(phy_id, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED);
+
+		const bool has_child = phy_id > 0;
+		const bool has_parent = phy_id + 1 < node_count;
+		if (has_child && has_parent)
+			return BuildSelfIdQuad(phy_id, SELF_ID_PORT_CONN_TO_CHILD, SELF_ID_PORT_CONN_TO_PARENT, SELF_ID_PORT_NOT_CONNECTED);
+		if (has_parent)
+			return BuildSelfIdQuad(phy_id, SELF_ID_PORT_CONN_TO_PARENT, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED);
+		return BuildSelfIdQuad(phy_id, SELF_ID_PORT_CONN_TO_CHILD, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED);
+	}
+
 	void QueueSelfIdPacket()
 	{
+		std::vector<u32> self_ids;
+		if (s_bus_device)
+		{
+			for (u32 phy = 0; phy < s_topology.node_count; phy++)
+				self_ids.push_back(BuildChainSelfIdQuad(phy, s_topology.node_count));
+		}
+		else
+		{
+			self_ids.push_back(BuildSelfIdQuad(REMOTE_PHY_ID, SELF_ID_PORT_CONN_TO_PARENT, 0, 0));
+			self_ids.push_back(BuildSelfIdQuad(LOCAL_PHY_ID, SELF_ID_PORT_CONN_TO_CHILD, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED));
+		}
+
 		// ilinkman
 		QueueDbufR0Rx(PHY_SELF_ID_PACKET);
-		QueueDbufR0Rx(BuildSelfIdQuad(REMOTE_PHY_ID, SELF_ID_PORT_CONN_TO_PARENT, 0, 0));
-		QueueDbufR0Rx(BuildSelfIdQuad(LOCAL_PHY_ID, SELF_ID_PORT_CONN_TO_CHILD, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED));
+		for (u32 quad : self_ids)
+			QueueDbufR0Rx(quad);
 		QueueDbufR0Rx(1); // End marker consumed by the self-ID parser.
 
 		// ps2sdk
 		QueueUbufRx(PHY_SELF_ID_PACKET);
-		QueueUbufRx(BuildSelfIdQuad(REMOTE_PHY_ID, SELF_ID_PORT_CONN_TO_PARENT, 0, 0));
-		QueueUbufRx(BuildSelfIdQuad(LOCAL_PHY_ID, SELF_ID_PORT_CONN_TO_CHILD, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED));
+		for (u32 quad : self_ids)
+			QueueUbufRx(quad);
 		QueueUbufRx(1); // End marker consumed by the self-ID parser.
 	}
 
 	void TriggerBusReset()
 	{
-		phyregs[0x00] = static_cast<u8>((LOCAL_PHY_ID << 2) | 0x03);
-		fwRu32(FW_NODE_ID) = LOCAL_NODE_ID_REGISTER;
-		fwRu32(FW_CTRL0) = (fwRu32(FW_CTRL0) | FW_CTRL0_Root) & ~FW_CTRL0_BusIDRst;
+		UpdateTopology();
+		s_pht_pending_tlabel[0] = s_pht_pending_tlabel[1] = -1;
+		phyregs[0x00] = static_cast<u8>((LocalPhyId() << 2) | (IsLocalRoot() ? 0x02 : 0x00) | 0x01);
+		fwRu32(FW_NODE_ID) = LocalNodeIdRegister();
+		fwRu32(FW_CTRL0) = (IsLocalRoot() ? (fwRu32(FW_CTRL0) | FW_CTRL0_Root) : (fwRu32(FW_CTRL0) & ~FW_CTRL0_Root)) & ~FW_CTRL0_BusIDRst;
 
 		s_ubuf_rx_fifo.clear();
 		s_dbuf_r0_rx_fifo.clear();
@@ -228,7 +292,7 @@ namespace
 			s_active_device->BusReset();
 		RaiseIntr0(FW_INTR0_PhyRst | FW_INTR0_DRFR);
 		if (ShouldLogLimited(s_bus_reset_log_count, FW_BUS_RESET_LOG_LIMIT))
-			DevCon.WriteLn("FW HLE: bus reset/self-ID local_phy=%u local_node=0x%04x remote_phy=%u", LOCAL_PHY_ID, LOCAL_NODE_ID, REMOTE_PHY_ID);
+			DevCon.WriteLn("FW HLE: bus reset/self-ID local_phy=%u local_node=0x%04x nodes=%u root=%u", LocalPhyId(), LocalNodeId(), s_topology.node_count, IsLocalRoot() ? 1 : 0);
 	}
 
 	void MaybeRaisePendingInterrupts()
@@ -282,7 +346,7 @@ namespace
 			DevCon.WriteLn("FW HLE: queue DBUF WRITEQ off_hi=0x%x off_low=0x%x payload=0x%x", offset_high, offset_low, payload);
 		s_pending_dbuf_r0_rx_dma.emplace_back();
 		s_pending_dbuf_r0_rx_fifo.push_back((0x3ffu << 22) | (REMOTE_RESPONSE_SPEED << 16) | (1u << 10) | (IEEE1394_TCODE_WRITEQ << 4));
-		s_pending_dbuf_r0_rx_fifo.push_back((LOCAL_NODE_ID << 16) | offset_high);
+		s_pending_dbuf_r0_rx_fifo.push_back((LocalNodeId() << 16) | offset_high);
 		s_pending_dbuf_r0_rx_fifo.push_back(offset_low);
 		s_pending_dbuf_r0_rx_fifo.push_back(payload);
 		s_pending_dbuf_r0_rx_fifo.push_back(2);
@@ -303,7 +367,7 @@ namespace
 			std::memcpy(dma.data.data(), payload, byte_count);
 		}
 		s_pending_dbuf_r0_rx_fifo.push_back((0x3ffu << 22) | (REMOTE_RESPONSE_SPEED << 16) | (IEEE1394_TCODE_WRITEB << 4));
-		s_pending_dbuf_r0_rx_fifo.push_back((LOCAL_NODE_ID << 16) | offset_high);
+		s_pending_dbuf_r0_rx_fifo.push_back((LocalNodeId() << 16) | offset_high);
 		s_pending_dbuf_r0_rx_fifo.push_back(offset_low);
 		s_pending_dbuf_r0_rx_fifo.push_back(byte_count << 16);
 		for (u32 i = 0; i < payload_quads; i++)
@@ -326,7 +390,7 @@ namespace
 		}
 
 		s_pending_dbuf_r0_rx_fifo.push_back((0x3ffu << 22) | (REMOTE_RESPONSE_SPEED << 16) | (IEEE1394_TCODE_WRITEB << 4));
-		s_pending_dbuf_r0_rx_fifo.push_back((LOCAL_NODE_ID << 16) | offset_high);
+		s_pending_dbuf_r0_rx_fifo.push_back((LocalNodeId() << 16) | offset_high);
 		s_pending_dbuf_r0_rx_fifo.push_back(offset_low);
 		s_pending_dbuf_r0_rx_fifo.push_back(byte_count << 16);
 		for (u32 offset = 0; offset < byte_count; offset += sizeof(u32))
@@ -437,6 +501,38 @@ namespace
 		{
 			FlushPendingDbufR0RxPacket();
 		}
+
+		void ReceiveAsyncPacket(const u32* quads, u32 quad_count) override
+		{
+			if (!fwregs || quad_count == 0)
+				return;
+
+			// Responses to block writes sent through a PHT are consumed by the PHT itself.
+			const u32 tcode = (quads[0] >> 4) & 0xf;
+			const s32 tlabel = static_cast<s32>((quads[0] >> 10) & 0x3f);
+			if (tcode == IEEE1394_TCODE_WRITE_RESPONSE)
+			{
+				for (int channel = 0; channel < 2; channel++)
+				{
+					if (s_pht_pending_tlabel[channel] == tlabel)
+					{
+						s_pht_pending_tlabel[channel] = -1;
+						return;
+					}
+				}
+			}
+
+			for (u32 i = 0; i < quad_count; i++)
+				QueueUbufRx(quads[i]);
+			QueueUbufRx(1); // Trailer, same value the HLE uses for its own responses.
+			RaiseIntr0(FW_INTR0_URx);
+		}
+
+		void RequestBusReset() override
+		{
+			if (fwregs)
+				TriggerBusReset();
+		}
 	};
 
 	ControllerDeviceHost s_device_host;
@@ -458,6 +554,7 @@ namespace
 
 	void ResetControllerState(bool reset_device)
 	{
+		UpdateTopology();
 		InitializePhyRegisters();
 		s_ubuf_rx_fifo.clear();
 		s_ubuf_tx_fifo.clear();
@@ -482,7 +579,8 @@ namespace
 		if (fwregs)
 		{
 			std::memset(fwregs, 0, 0x10000);
-			fwRu32(FW_NODE_ID) = LOCAL_NODE_ID_REGISTER;
+			UpdateTopology();
+			fwRu32(FW_NODE_ID) = LocalNodeIdRegister();
 			fwRu32(FW_CTRL2) = 0x8;
 			UpdateUbufRxLevel();
 			UpdateDbufR0RxLevel();
@@ -595,7 +693,30 @@ namespace
 		for (u32 i = 0; i < payload_quads; i++)
 			payload[i] = s_pht_tx_fifo[channel][i];
 
-		const bool handled = s_active_device && s_active_device->Write(offset, payload.data(), payload_quads);
+		bool handled = false;
+		if (s_bus_device)
+		{
+			// Send it as a block write request; the response is swallowed in ReceiveAsyncPacket.
+			// Needs proper testing: payload byte order is passed through unchanged between consoles.
+			const u32 hdr2 = fwRu32(base + 0x10);
+			const u32 tlabel = (hdr2 >> 19) & 0x3f;
+			const u32 speed = (hdr2 >> 16) & 0x7;
+			std::vector<u32> packet;
+			packet.reserve(4 + payload_quads);
+			packet.push_back((LOCAL_BUS_ID << 22) | (speed << 16) | (tlabel << 10) | (1u << 8) | (IEEE1394_TCODE_WRITEB << 4));
+			packet.push_back(hdr0);
+			packet.push_back(hdr1);
+			packet.push_back(expected_bytes << 16);
+			packet.insert(packet.end(), payload.begin(), payload.end());
+			u32 ack = 0;
+			handled = s_active_device->TransmitAsyncPacket(packet.data(), static_cast<u32>(packet.size()), &ack);
+			if (handled && ack == IEEE1394_ACK_PEND)
+				s_pht_pending_tlabel[channel] = static_cast<s32>(tlabel);
+		}
+		else
+		{
+			handled = s_active_device && s_active_device->Write(offset, payload.data(), payload_quads);
+		}
 		if (ShouldLogLimited(s_pht_log_count, FW_DISCOVERY_LOG_LIMIT))
 		{
 			DevCon.WriteLn("FW HLE: PHT%d write complete node=0x%x off_hi=0x%x off_low=0x%x bytes=0x%x handled=%u",
@@ -638,6 +759,19 @@ namespace
 		if (FW_VERBOSE_LOGS)
 			DevCon.WriteLn("FW HLE: process UBUF tx quads=%zu hdr=0x%x tcode=0x%x(%s) tlabel=0x%x speed=0x%x",
 				s_ubuf_tx_fifo.size(), header, tcode, TcodeName(tcode), (header >> 10) & 0x3f, (header >> 16) & 0x7);
+
+		// Bus-level devices route the raw packet to the destination node themselves.
+		u32 ack = 0;
+		if (s_active_device && s_active_device->TransmitAsyncPacket(s_ubuf_tx_fifo.data(), static_cast<u32>(s_ubuf_tx_fifo.size()), &ack))
+		{
+			if (ack != 0)
+				AckTransmit(ack);
+			else
+				RaiseIntr0(FW_INTR0_AckMiss);
+			RaiseIntr1(FW_INTR1_UTD);
+			s_ubuf_tx_fifo.clear();
+			return;
+		}
 
 		if ((tcode == IEEE1394_TCODE_WRITEQ || tcode == IEEE1394_TCODE_WRITEB) && s_ubuf_tx_fifo.size() >= 4)
 		{
@@ -970,11 +1104,15 @@ void PHYWrite()
 	if (reg == 0x01 && (data & PHY_REG01_IBR))
 	{
 		phyregs[reg] &= ~PHY_REG01_IBR;
+		if (s_active_device)
+			s_active_device->LocalBusResetRequested();
 		TriggerBusReset();
 	}
 	else if (reg == 0x05 && (data & PHY_REG05_ISBR))
 	{
 		phyregs[reg] = (phyregs[reg] & ~PHY_REG05_ISBR) | PHY_REG05_EN_ACCL | PHY_REG05_EN_MULTI;
+		if (s_active_device)
+			s_active_device->LocalBusResetRequested();
 		TriggerBusReset();
 	}
 
@@ -1044,7 +1182,7 @@ void FWwrite32(u32 addr, u32 value)
 	switch (addr)
 	{
 		case FW_NODE_ID:
-			fwRu32(addr) = LOCAL_NODE_ID_REGISTER;
+			fwRu32(addr) = LocalNodeIdRegister();
 			break;
 		case FW_PHY_ACCESS:
 			fwRu32(addr) = value;
@@ -1055,8 +1193,9 @@ void FWwrite32(u32 addr, u32 value)
 			break;
 		case FW_CTRL0:
 			fwRu32(addr) = value;
-			fwRu32(addr) &= ~(FW_CTRL0_BusIDRst | FW_CTRL0_RxRst | FW_CTRL0_TxRst);
-			fwRu32(addr) |= FW_CTRL0_Root;
+			fwRu32(addr) &= ~(FW_CTRL0_BusIDRst | FW_CTRL0_RxRst | FW_CTRL0_TxRst | FW_CTRL0_Root);
+			if (IsLocalRoot())
+				fwRu32(addr) |= FW_CTRL0_Root;
 			break;
 		case FW_CTRL2:
 			fwRu32(addr) = 0x8 | value & 0x2;
