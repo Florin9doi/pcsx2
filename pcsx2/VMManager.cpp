@@ -1591,7 +1591,8 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 
 	ScopedGuard close_cdvd_files(&CDVDsys_ClearFiles);
 
-	// Playing GS dumps don't need a BIOS.
+	// Playing GS dumps don't need a BIOS. Without one the hardware profile is the retail one.
+	BiosIsPSX = false;
 	if (!GSDumpReplayer::IsReplayingDump())
 	{
 		Console.WriteLn("Loading BIOS...");
@@ -1698,7 +1699,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	s_cpu_implementation_changed = false;
 	UpdateCPUImplementations();
 	mmap_ResetBlockTracking();
-	memSetExtraMemMode(EmuConfig.Cpu.ExtraMemory);
+	memSetExtraMemMode(EmuConfig.Cpu.ExtraMemory || HardwareProfileNeedsExtraMemory());
 	Internal::ClearCPUExecutionCaches();
 	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
 	memBindConditionalHandlers();
@@ -1975,7 +1976,7 @@ void VMManager::Reset()
 	Achievements::ResetClient();
 
 	mmap_ResetBlockTracking();
-	memSetExtraMemMode(EmuConfig.Cpu.ExtraMemory);
+	memSetExtraMemMode(EmuConfig.Cpu.ExtraMemory || HardwareProfileNeedsExtraMemory());
 	Internal::ClearCPUExecutionCaches();
 	memBindConditionalHandlers();
 	SysMemory::Reset();
@@ -3568,7 +3569,7 @@ void VMManager::WarnAboutUnsafeSettings()
 		append(ICON_PF_MICROCHIP,
 			TRANSLATE_SV("VMManager", "VU Clamp Mode is not set to default, this may break some games."));
 	}
-	if (EmuConfig.Cpu.ExtraMemory)
+	if (EmuConfig.Cpu.ExtraMemory && !HardwareProfileNeedsExtraMemory())
 	{
 		append(ICON_PF_MICROCHIP,
 			TRANSLATE_SV("VMManager", "Extended RAM is enabled. Compatibility with some games may be affected."));

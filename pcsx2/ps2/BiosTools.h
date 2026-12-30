@@ -91,6 +91,19 @@ typedef struct
 extern BiosDebugInformation CurrentBiosInformation;
 extern u32 BiosVersion;		// Used by CDVD; third octet is major version, fourth is minor version.
 extern u32 BiosRegion;		// Used by CDVD
+extern bool BiosIsPSX;		// BIOS of a PSX (DESR), v1.80 or v2.10
+
+// The console model the loaded BIOS belongs to. Decides hardware which differs from a retail PS2.
+enum class HardwareProfile
+{
+	Retail,
+	PSX, // DESR: EE and IOP memory extended (128 MB / 8 MB), more MechaCon commands
+};
+
+extern HardwareProfile GetHardwareProfile();
+extern const char* GetHardwareProfileName(HardwareProfile profile);
+// The profile needs the extended EE and IOP memory, whatever the ExtraMemory setting says.
+extern bool HardwareProfileNeedsExtraMemory();
 extern bool NoOSD;			// Used for HLE OSD Config Params
 extern ConfigParam configParams1;
 extern Config2Param configParams2;

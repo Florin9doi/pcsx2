@@ -37,6 +37,30 @@ static_assert(sizeof(romdir) == DIRENTRY_SIZE, "romdir struct not packed to 16 b
 u32 BiosVersion;
 u32 BiosChecksum;
 u32 BiosRegion;
+bool BiosIsPSX;
+
+HardwareProfile GetHardwareProfile()
+{
+	return BiosIsPSX ? HardwareProfile::PSX : HardwareProfile::Retail;
+}
+
+const char* GetHardwareProfileName(HardwareProfile profile)
+{
+	switch (profile)
+	{
+		case HardwareProfile::PSX:
+			return "PSX";
+		case HardwareProfile::Retail:
+		default:
+			return "Retail";
+	}
+}
+
+bool HardwareProfileNeedsExtraMemory()
+{
+	// The PSX has 64 MB of EE RAM; the extended mode gives 128 MB, enough for its kernel. Needs proper testing.
+	return GetHardwareProfile() == HardwareProfile::PSX;
+}
 ConfigParam configParams1;
 Config2Param configParams2;
 bool ParamsRead;
@@ -168,14 +192,18 @@ static bool LoadBiosVersion(std::FILE* fp, u32& version, std::string& descriptio
 
 		char vermaj[3] = {romver[0], romver[1], 0};
 		char vermin[3] = {romver[2], romver[3], 0};
-		description = StringUtil::StdStringFromFormat("%-7s v%s.%s(%c%c/%c%c/%c%c%c%c)  %s %s",
+		// The PSX (DESR) BIOS versions are 1.80 and 2.10, no other model uses them.
+		const bool psx = (std::memcmp(romver, "0180", 4) == 0 || std::memcmp(romver, "0210", 4) == 0);
+		description = StringUtil::StdStringFromFormat("%-7s v%s.%s(%c%c/%c%c/%c%c%c%c)  %-7s %s",
 			zone.c_str(),
 			vermaj, vermin,
 			romver[12], romver[13], // day
 			romver[10], romver[11], // month
 			romver[6], romver[7], romver[8], romver[9], // year!
-			(romver[5] == 'C') ? "Console" : (romver[5] == 'D') ? "Devel" :
-																  "",
+			psx                ? "PSX" :
+			(romver[5] == 'C') ? "Console" :
+			(romver[5] == 'D') ? "Devel" :
+			                     "",
 			serial.c_str());
 
 		version = static_cast<u32>(strtol(vermaj, (char**)NULL, 0) << 8);
@@ -330,6 +358,7 @@ bool LoadBIOS(bool prefer_arcade_bios, const std::string& override_path)
 {
 	pxAssertMsg(eeMem->ROM, "PS2 system memory has not been initialized yet.");
 
+	BiosIsPSX = false;
 	std::string path;
 	if (!override_path.empty())
 	{
@@ -383,6 +412,9 @@ bool LoadBIOS(bool prefer_arcade_bios, const std::string& override_path)
 		return false;
 
 	LoadBiosVersion(fp.get(), BiosVersion, BiosDescription, BiosRegion, BiosZone, BiosSerial);
+	BiosIsPSX = (BiosVersion == 0x150 || BiosVersion == 0x20A); // ROMVER 0180 or 0210
+	if (GetHardwareProfile() != HardwareProfile::Retail)
+		Console.WriteLn("BIOS: hardware profile %s.", GetHardwareProfileName(GetHardwareProfile()));
 
 	BiosRom.resize(Ps2MemSize::Rom);
 
