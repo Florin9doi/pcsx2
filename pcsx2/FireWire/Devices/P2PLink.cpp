@@ -681,7 +681,7 @@ namespace FireWire::Devices
 
 	const char* P2PLinkDeviceProxy::IconName() const
 	{
-		return "i.link-line";
+		return "p2p-link-line";
 	}
 
 	std::unique_ptr<FireWireDevice> P2PLinkDeviceProxy::CreateDevice() const

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+    <!-- P2P Link: three PCSX2 instances (nodes) joined in a full mesh, like a small i.LINK bus. -->
+    <g fill="none" stroke="black" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="5" r="3" />
+        <circle cx="5" cy="18" r="3" />
+        <circle cx="19" cy="18" r="3" />
+        <path d="M10.34 8.08 L6.66 14.92 M13.66 8.08 L17.34 14.92 M8.5 18 H15.5" />
+    </g>
+    <g fill="black">
+        <circle cx="12" cy="5" r="1" />
+        <circle cx="5" cy="18" r="1" />
+        <circle cx="19" cy="18" r="1" />
+    </g>
+</svg>
