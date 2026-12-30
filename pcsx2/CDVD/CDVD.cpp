@@ -6,6 +6,7 @@
 #include "CDVD/CDVD_internal.h"
 #include "CDVD/IsoReader.h"
 #include "CDVD/IsoFileFormats.h"
+#include "CDVD/Mecha/MechaLLE.h"
 #include "GS.h"
 #include "SIO/Sio.h"
 #include "SIO/Pad/PadDVDRemoteControl.h"
@@ -1408,6 +1409,18 @@ void cdvdReset()
 		cdvd.mg_datatype = 0;
 		std::memset(cdvd.mg_kbit, 0, sizeof(cdvd.mg_kbit));
 		std::memset(cdvd.mg_kcon, 0, sizeof(cdvd.mg_kcon));
+	}
+	// Low level MechaCon: needs the firmware and the encrypted key store (the firmware holds the key to decrypt it).
+	if (!EmuConfig.Security.MechaconFirmwareFile.empty())
+	{
+		const bool have_eks = cdvdReadMechaKeyFile(EmuConfig.Security.MgEncryptedKeyStoreFile, "Encrypted Key Store",
+			g_EncryptedKeyStore, sizeof(g_EncryptedKeyStore));
+		if (MechaLLE::Open(s_nvram, have_eks ? g_EncryptedKeyStore : nullptr, BiosIsPSX, BiosRegion))
+			s_mecha_version = MechaLLE::GetVersion();
+	}
+	else
+	{
+		MechaLLE::Close();
 	}
 	std::memcpy(temp_mechaver, &s_mecha_version, 4);
 
@@ -3579,6 +3592,27 @@ static void cdvdWrite16(u8 rt) // SCOMMAND
 		cdvd.sCommand = rt;
 		std::memset(&cdvd.SCMDResultBuff[0], 0, sizeof(cdvd.SCMDResultBuff));
 		std::memcpy(temp_mechaver, &s_mecha_version, 4);
+
+		if (MechaLLE::HandlesSCommand(rt, cdvd.SCMDParamBuff[0]))
+		{
+			u8 result[16];
+			const int count = MechaLLE::SCommand(rt, cdvd.SCMDParamBuff, cdvd.SCMDParamCnt, result);
+			cdvd.SCMDParamPos = 0;
+			cdvd.SCMDParamCnt = 0;
+			if (count > 0)
+			{
+				SetSCMDResultSize(static_cast<u8>(count));
+				std::memcpy(cdvd.SCMDResultBuff, result, count);
+			}
+			else
+			{
+				// No answer: the IOP sees an error instead of waiting forever.
+				SetSCMDResultSize(1);
+				cdvd.SCMDResultBuff[0] = 0x80;
+			}
+			MechaLLE::SyncEEPROM(s_nvram);
+			return;
+		}
 
 		if (rt >= 0x80 && rt <= 0x97 && cdvd.mecha_hle && cdvdWrite16MechaHle(rt))
 		{

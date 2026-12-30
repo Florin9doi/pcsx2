@@ -1441,6 +1441,7 @@ struct Pcsx2Config
 
 		std::string NvRamFile;
 		std::string ILinkIdFile;
+		std::string MechaconFirmwareFile; // Dragon (5.xx/6.xx) dump: S-commands run on it instead of the HLE
 
 		SecurityKeyStoreMode MgKeyStoreMode;
 

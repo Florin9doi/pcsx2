@@ -756,6 +756,9 @@
     <ClCompile Include="ps2\Iop\IopHwWrite.cpp" />
     <ClCompile Include="CDVD\Ps1CD.cpp" />
     <ClCompile Include="CDVD\CDVD.cpp" />
+    <ClCompile Include="CDVD\Mecha\ARM7.cpp" />
+    <ClCompile Include="CDVD\Mecha\Dragon.cpp" />
+    <ClCompile Include="CDVD\Mecha\MechaLLE.cpp" />
     <ClCompile Include="CDVD\CDVDcommon.cpp" />
     <ClCompile Include="CDVD\CDVDisoReader.cpp" />
     <ClCompile Include="Ipu\IPU.cpp" />
@@ -1205,6 +1208,9 @@
     <ClInclude Include="ps2\Iop\IopHw_Internal.h" />
     <ClInclude Include="CDVD\Ps1CD.h" />
     <ClInclude Include="CDVD\CDVD.h" />
+    <ClInclude Include="CDVD\Mecha\ARM7.h" />
+    <ClInclude Include="CDVD\Mecha\Dragon.h" />
+    <ClInclude Include="CDVD\Mecha\MechaLLE.h" />
     <ClInclude Include="CDVD\CDVD_internal.h" />
     <ClInclude Include="CDVD\CDVDcommon.h" />
     <ClInclude Include="Ipu\IPU.h" />

@@ -94,6 +94,13 @@ AdvancedSettingsWidget::AdvancedSettingsWidget(SettingsWindow* settings_dialog, 
 	SettingWidgetBinder::BindWidgetToStringSetting(sif, m_ui.arcadeKelfOverrideKcFile, "Security", "ArcadeKelfOverrideKcFile", "");
 	connect(m_ui.arcadeKelfOverrideKcBrowse, &QPushButton::clicked, this, &AdvancedSettingsWidget::onBrowseClickedArcadeKelfOverrideKcFile);
 
+	SettingWidgetBinder::BindWidgetToStringSetting(sif, m_ui.mechaconFirmwareFile, "Security", "MechaconFirmwareFile", "");
+	connect(m_ui.mechaconFirmwareBrowse, &QPushButton::clicked, this, &AdvancedSettingsWidget::onBrowseClickedMechaconFirmwareFile);
+	dialog()->registerWidgetHelp(m_ui.mechaconFirmwareFile, tr("MechaCon Firmware File"), tr("Empty"),
+		tr("Dump of a Dragon MechaCon firmware (versions 5.xx and 6.xx). When set, the S-commands of the CD/DVD drive "
+		   "(NVM, clock, MagicGate and others) run on this firmware instead of the high level emulation. Needs the "
+		   "MagicGate Encrypted Key Store File."));
+
 	SettingWidgetBinder::BindWidgetToEnumSetting(sif, m_ui.mgKeyStoreMode, "Security", "MgKeyStoreMode", &Pcsx2Config::ParseSecurityKeyStoreMode, &Pcsx2Config::GetSecurityKeyStoreModeName, SecurityKeyStoreMode::Retail);
 
 	dialog()->registerWidgetHelp(m_ui.eeClampMode, tr("Clamping Mode"), tr("Normal (Default)"),
@@ -307,6 +314,11 @@ void AdvancedSettingsWidget::onBrowseClickedArcadeKelfOverrideKbitFile()
 void AdvancedSettingsWidget::onBrowseClickedArcadeKelfOverrideKcFile()
 {
 	onBrowseClicked(m_ui.arcadeKelfOverrideKcFile);
+}
+
+void AdvancedSettingsWidget::onBrowseClickedMechaconFirmwareFile()
+{
+	onBrowseClicked(m_ui.mechaconFirmwareFile);
 }
 
 void AdvancedSettingsWidget::onBrowseClicked(QLineEdit* pathElement)

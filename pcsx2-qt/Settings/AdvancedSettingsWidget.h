@@ -26,6 +26,7 @@ private:
 	void onBrowseClickedKeyStoreKeyFile();
 	void onBrowseClickedArcadeKelfOverrideKbitFile();
 	void onBrowseClickedArcadeKelfOverrideKcFile();
+	void onBrowseClickedMechaconFirmwareFile();
 	void onBrowseClicked(QLineEdit* pathElement);
 
 	SettingsWindow* m_dialog;
