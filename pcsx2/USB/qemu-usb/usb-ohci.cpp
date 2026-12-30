@@ -809,11 +809,16 @@ static int ohci_service_td(OHCIState* ohci, struct ohci_ed* ed)
 		pktlen = len;
 		if (len && dir != OHCI_TD_DIR_IN)
 		{
-			/* The endpoint may not allow us to transfer it all now */
-			pktlen = (ed->flags & OHCI_ED_MPS_MASK) >> OHCI_ED_MPS_SHIFT;
-			if (pktlen > len)
+			/* The endpoint may not allow us to transfer it all now. A device of the computer
+			   (USB passthrough) gets all of it, its own controller splits it into packets. */
+			const USBDevice* td_dev = ohci_find_device(ohci, OHCI_BM(ed->flags, ED_FA));
+			if (!td_dev || !(td_dev->flags & (1 << USB_DEV_FLAG_IS_HOST)))
 			{
-				pktlen = len;
+				pktlen = (ed->flags & OHCI_ED_MPS_MASK) >> OHCI_ED_MPS_SHIFT;
+				if (pktlen > len)
+				{
+					pktlen = len;
+				}
 			}
 			if (!completion)
 			{

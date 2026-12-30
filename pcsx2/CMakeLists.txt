@@ -443,6 +443,7 @@ set(pcsx2USBSources
 	USB/usb-modem/modem-tcp.cpp
 	USB/usb-modem/usb-modem.cpp
 	USB/usb-msd/usb-msd.cpp
+	USB/usb-passthrough/usb-passthrough.cpp
 	USB/usb-pad/lg/lg_ff.cpp
 	USB/usb-pad/usb-buzz.cpp
 	USB/usb-pad/usb-flightstick.cpp
@@ -514,6 +515,7 @@ set(pcsx2USBHeaders
 	USB/usb-modem/modem-line.h
 	USB/usb-modem/usb-modem.h
 	USB/usb-msd/usb-msd.h
+	USB/usb-passthrough/usb-passthrough.h
 	USB/usb-pad/lg/lg_ff.h
 	USB/usb-pad/usb-buzz.h
 	USB/usb-pad/usb-flightstick.h

@@ -176,6 +176,8 @@ target_sources(pcsx2-qt PRIVATE
 	Settings/HddCreateQt.h
 	Settings/IModeSettingsWidget.cpp
 	Settings/IModeSettingsWidget.h
+	Settings/USBPassthroughWidget.cpp
+	Settings/USBPassthroughWidget.h
 	Settings/Python1SettingsWidget.cpp
 	Settings/Python1SettingsWidget.h
 	Settings/Python1SettingsWidget.ui

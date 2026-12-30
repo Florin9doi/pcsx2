@@ -19,11 +19,13 @@
 #include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/SIO/Pad/PadTrain.h"
 #include "pcsx2/SIO/Sio.h"
+#include "pcsx2/USB/usb-passthrough/usb-passthrough.h"
 
 #include "Settings/ControllerBindingWidget.h"
 #include "Settings/ControllerSettingsWindow.h"
 #include "Settings/ControllerSettingWidgetBinder.h"
 #include "Settings/IModeSettingsWidget.h"
+#include "Settings/USBPassthroughWidget.h"
 #include "Settings/SettingsWindow.h"
 #include "QtHost.h"
 #include "QtUtils.h"
@@ -1198,7 +1200,8 @@ QIcon USBDeviceWidget::getIcon() const
 		{"HeadTracker", "headset-line"}, // Head Tracker (PUD-J5A)
 		{"PachiSlot", "controller-line"}, // Pachi-Slot Controller
 		{"FMRadio", "volume-up-line"}, // FM Radio
-		{"VoiceRecognition", "mic-line"} // Voice Recognition (Taito)
+		{"VoiceRecognition", "mic-line"}, // Voice Recognition (Taito)
+		{"passthrough", "usb-fill"} // USB Passthrough
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)
@@ -1258,7 +1261,14 @@ void USBDeviceWidget::populatePages()
 		}
 	}
 
-	if (!settings.empty())
+	if (m_device_type == usb_passthrough::PassthroughDevice::TYPE_NAME)
+	{
+		// The device list needs more than the generic settings page: a refresh, and why a device can't be used.
+		m_settings_widget = new USBPassthroughWidget(m_dialog, m_config_section, m_ui.stackedWidget);
+		m_ui.stackedWidget->addWidget(m_settings_widget);
+		m_ui.stackedWidget->setCurrentWidget(m_settings_widget);
+	}
+	else if (!settings.empty())
 	{
 		m_settings_widget = new ControllerCustomSettingsWidget(
 			settings, m_config_section, m_device_type + "_", "USB", m_dialog, m_ui.stackedWidget);

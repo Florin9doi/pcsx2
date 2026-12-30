@@ -152,6 +152,7 @@
     <ClCompile Include="Settings\BIOSSettingsWidget.cpp" />
     <ClCompile Include="Settings\ControllerBindingWidget.cpp" />
     <ClCompile Include="Settings\IModeSettingsWidget.cpp" />
+    <ClCompile Include="Settings\USBPassthroughWidget.cpp" />
     <ClCompile Include="Settings\FireWireDeviceWidget.cpp" />
     <ClCompile Include="Settings\ControllerGlobalSettingsWidget.cpp" />
     <ClCompile Include="Settings\MemoryCardCreateDialog.cpp" />
@@ -281,6 +282,7 @@
     <QtMoc Include="Debugger\Memory\SavedAddressesView.h" />
     <QtMoc Include="Settings\ControllerBindingWidget.h" />
     <QtMoc Include="Settings\IModeSettingsWidget.h" />
+    <QtMoc Include="Settings\USBPassthroughWidget.h" />
     <QtMoc Include="Settings\FireWireDeviceWidget.h" />
     <QtMoc Include="Settings\ControllerGlobalSettingsWidget.h" />
     <ClInclude Include="Settings\MemoryCardConvertWorker.h" />

@@ -24,6 +24,7 @@
 #include "usb-pad/usb-turntable.h"
 #include "usb-pad/usb-wheel.h"
 #include "usb-printer/usb-printer.h"
+#include "usb-passthrough/usb-passthrough.h"
 #include "usb-psp/usb-psp.h"
 #include "usb-lightgun/guncon2.h"
 #include "usb-perfect-pool-camera/perfect-pool-camera.h"
@@ -127,6 +128,7 @@ void RegisterDevice::Register()
 	inst.Add(DEVTYPE_PACHISLOT, new usb_pad::PachiSlotDevice());
 	inst.Add(DEVTYPE_RADIO, new usb_radio::RadioDevice());
 	inst.Add(DEVTYPE_VOICE_RECOGNITION, new usb_mic::VoiceDevice());
+	inst.Add(DEVTYPE_PASSTHROUGH, new usb_passthrough::PassthroughDevice());
 }
 
 void RegisterDevice::Unregister()

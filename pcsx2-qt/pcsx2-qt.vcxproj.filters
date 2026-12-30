@@ -104,6 +104,9 @@
     <ClCompile Include="Settings\IModeSettingsWidget.cpp">
       <Filter>Settings</Filter>
     </ClCompile>
+    <ClCompile Include="Settings\USBPassthroughWidget.cpp">
+      <Filter>Settings</Filter>
+    </ClCompile>
     <ClCompile Include="Settings\ControllerBindingWidget.cpp">
       <Filter>Settings</Filter>
     </ClCompile>
@@ -384,6 +387,9 @@
       <Filter>Settings</Filter>
     </QtMoc>
     <QtMoc Include="Settings\IModeSettingsWidget.h">
+      <Filter>Settings</Filter>
+    </QtMoc>
+    <QtMoc Include="Settings\USBPassthroughWidget.h">
       <Filter>Settings</Filter>
     </QtMoc>
     <QtMoc Include="Settings\ControllerBindingWidget.h">

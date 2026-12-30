@@ -33,7 +33,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(DepsIncludeDir)\plutovg;$(DepsIncludeDir)\plutosvg</AdditionalIncludeDirectories>
-      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(DepsIncludeDir)\SDL3</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(DepsIncludeDir)\SDL3;$(DepsIncludeDir)\libusb-1.0</AdditionalIncludeDirectories>
       <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(DepsIncludeDir)\freetype2</AdditionalIncludeDirectories>
       <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(SolutionDir)3rdparty\include;$(SolutionDir)3rdparty</AdditionalIncludeDirectories>
       <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(SolutionDir)3rdparty\minivhd\src;$(SolutionDir)3rdparty\fatfs\source</AdditionalIncludeDirectories>
@@ -574,6 +574,7 @@
     <ClCompile Include="USB\usb-modem\modem-tcp.cpp" />
     <ClCompile Include="USB\usb-modem\usb-modem.cpp" />
     <ClCompile Include="USB\usb-msd\usb-msd.cpp" />
+    <ClCompile Include="USB\usb-passthrough\usb-passthrough.cpp" />
     <ClCompile Include="USB\usb-perfect-pool-camera\perfect-pool-camera.cpp" />
     <ClCompile Include="USB\usb-pad\lg\lg_ff.cpp" />
     <ClCompile Include="USB\usb-pad\usb-buzz.cpp" />
@@ -1095,6 +1096,7 @@
     <ClInclude Include="USB\usb-modem\modem-line.h" />
     <ClInclude Include="USB\usb-modem\usb-modem.h" />
     <ClInclude Include="USB\usb-msd\usb-msd.h" />
+    <ClInclude Include="USB\usb-passthrough\usb-passthrough.h" />
     <ClInclude Include="USB\usb-perfect-pool-camera\perfect-pool-camera.h" />
     <ClInclude Include="USB\usb-pad\lg\lg_ff.h" />
     <ClInclude Include="USB\usb-pad\usb-buzz.h" />

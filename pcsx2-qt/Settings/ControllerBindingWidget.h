@@ -334,7 +334,7 @@ private:
 	u32 m_port_number;
 
 	USBBindingWidget* m_bindings_widget = nullptr;
-	ControllerCustomSettingsWidget* m_settings_widget = nullptr;
+	QWidget* m_settings_widget = nullptr;
 };
 
 class USBBindingWidget : public QWidget

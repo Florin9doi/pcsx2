@@ -262,6 +262,9 @@
     <Filter Include="System\Ps2\USB\usb-msd">
       <UniqueIdentifier>{20789ef3-7c0e-41ac-babd-03a9be9fe994}</UniqueIdentifier>
     </Filter>
+    <Filter Include="System\Ps2\USB\usb-passthrough">
+      <UniqueIdentifier>{d2d2ab0d-9af2-4098-8e44-f42cc40a0586}</UniqueIdentifier>
+    </Filter>
     <Filter Include="System\Ps2\USB\usb-perfect-pool-camera">
       <UniqueIdentifier>{5b803aa1-7e2c-4d73-9aa4-04cf86cf41b5}</UniqueIdentifier>
     </Filter>
@@ -1285,6 +1288,9 @@
     </ClCompile>
     <ClCompile Include="USB\usb-msd\usb-msd.cpp">
       <Filter>System\Ps2\USB\usb-msd</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-passthrough\usb-passthrough.cpp">
+      <Filter>System\Ps2\USB\usb-passthrough</Filter>
     </ClCompile>
     <ClCompile Include="USB\usb-perfect-pool-camera\perfect-pool-camera.cpp">
       <Filter>System\Ps2\USB\usb-perfect-pool-camera</Filter>
@@ -2363,6 +2369,9 @@
     </ClInclude>
     <ClInclude Include="USB\usb-msd\usb-msd.h">
       <Filter>System\Ps2\USB\usb-msd</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-passthrough\usb-passthrough.h">
+      <Filter>System\Ps2\USB\usb-passthrough</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-perfect-pool-camera\perfect-pool-camera.h">
       <Filter>System\Ps2\USB\usb-perfect-pool-camera</Filter>
