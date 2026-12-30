@@ -80,6 +80,7 @@ set(pcsx2Sources
 	Elfheader.cpp
 	FireWire/FireWire.cpp
 	FireWire/deviceproxy.cpp
+	FireWire/Devices/HDD.cpp
 	FireWire/Devices/KonamiPython1.cpp
 	FiFo.cpp
 	FPU.cpp
@@ -174,6 +175,7 @@ set(pcsx2Headers
 	FireWire/FireWire.h
 	FireWire/FireWireDevice.h
 	FireWire/deviceproxy.h
+	FireWire/Devices/HDD.h
 	FireWire/Devices/KonamiPython1.h
 	GameDatabase.h
 	Elfheader.h

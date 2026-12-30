@@ -23,6 +23,7 @@ namespace FireWire
 	{
 		DEVTYPE_NONE = -1,
 		DEVTYPE_KONAMI_PYTHON1 = 0,
+		DEVTYPE_HDD,
 	};
 
 	class FireWireDeviceProxy

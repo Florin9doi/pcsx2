@@ -33,6 +33,8 @@ void FWmixSubboardAudio(s32* left, s32* right);
 
 namespace FireWire
 {
+	// KonamiPython1, SBP2 HDD, Networked "hub" with multiple clients
+	constexpr u8 NUM_DEVS = 3;
 	const char* GetConfigSection();
 	std::string GetConfigDevice(const SettingsInterface& si);
 	void SetConfigDevice(SettingsInterface& si, const char* devname);

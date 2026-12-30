@@ -6,6 +6,7 @@
 
 #include "pcsx2/Input/InputManager.h"
 #include "pcsx2/USB/USB.h"
+#include "pcsx2/FireWire/FireWire.h"
 
 #include <QtCore/QList>
 #include <QtCore/QPair>
@@ -98,7 +99,7 @@ private:
 	ControllerGlobalSettingsWidget* m_global_settings = nullptr;
 	std::array<ControllerBindingWidget*, MAX_PORTS> m_port_bindings{};
 	std::array<USBDeviceWidget*, USB::NUM_PORTS> m_usb_bindings{};
-	FireWireDeviceWidget* m_firewire_binding = nullptr;
+	std::array<FireWireDeviceWidget*, FireWire::NUM_DEVS> m_firewire_binding{};
 	HotkeySettingsWidget* m_hotkey_settings = nullptr;
 
 	QList<QPair<QString, QString>> m_device_list;

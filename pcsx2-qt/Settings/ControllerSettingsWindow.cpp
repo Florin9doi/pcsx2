@@ -425,7 +425,6 @@ void ControllerSettingsWindow::createWidgets()
 	m_ui.settingsCategory->clear();
 
 	m_global_settings = nullptr;
-	m_firewire_binding = nullptr;
 	m_hotkey_settings = nullptr;
 
 	{
@@ -495,14 +494,21 @@ void ControllerSettingsWindow::createWidgets()
 	}
 
 	// FireWire devices
+	setStringValue("Firewire1", "Type", "KonamiPython1");
+	setStringValue("Firewire2", "Type", "HDD");
+	setStringValue("Firewire3", "Type", "None");
+	for (u32 port = 0; port < FireWire::NUM_DEVS; port++)
 	{
-		m_firewire_binding = new FireWireDeviceWidget(m_ui.settingsContainer, this);
-		m_ui.settingsContainer->addWidget(m_firewire_binding);
+		m_firewire_binding[port] = new FireWireDeviceWidget(m_ui.settingsContainer, this, port);
+		m_ui.settingsContainer->addWidget(m_firewire_binding[port]);
+		
+		const std::string dtype(getStringValue(fmt::format("Firewire{}", port + 1).c_str(), "Type", "None"));
+		const QString display_name(qApp->translate("Firewire", FireWire::GetDeviceName(dtype)));
 
 		QListWidgetItem* item = new QListWidgetItem();
-		item->setText(tr("FireWire\nP1IO (Python 1 IO)"));
-		item->setIcon(m_firewire_binding->getIcon());
-		item->setData(Qt::UserRole, QVariant(static_cast<u32>(MAX_PORTS) + static_cast<u32>(USB::NUM_PORTS)));
+		item->setText(tr("Firewire Dev %1\n%2").arg(port + 1).arg(display_name));
+		item->setIcon(m_firewire_binding[port]->getIcon());
+		item->setData(Qt::UserRole, QVariant(static_cast<u32>(MAX_PORTS) + static_cast<u32>(USB::NUM_PORTS) + port));
 		m_ui.settingsCategory->addItem(item);
 	}
 

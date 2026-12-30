@@ -20,15 +20,19 @@
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
 
-FireWireDeviceWidget::FireWireDeviceWidget(QWidget* parent, ControllerSettingsWindow* dialog)
+FireWireDeviceWidget::FireWireDeviceWidget(QWidget* parent, ControllerSettingsWindow* dialog, u32 port)
 	: QWidget(parent)
 	, m_dialog(dialog)
-	, m_config_section(FireWire::GetConfigSection())
+	, m_config_section(fmt::format("Firewire{}", port + 1))
+	, m_port_number(port)
 {
 	m_ui.setupUi(this);
-
+	m_ui.groupBox->setTitle(tr("Firewire Dev %1").arg(port + 1));
+	
+	m_device_type = m_dialog->getStringValue(m_config_section.c_str(), "Type", "None");
 	m_bindings_widget = m_ui.bindingsPage;
 	m_ui.stackedWidget->setCurrentWidget(m_bindings_widget);
+
 	initializeBindingWidgets();
 
 	connect(m_ui.bindings, &QPushButton::clicked, this, &FireWireDeviceWidget::onBindingsClicked);
@@ -42,6 +46,17 @@ FireWireDeviceWidget::~FireWireDeviceWidget() = default;
 
 QIcon FireWireDeviceWidget::getIcon() const
 {
+	static constexpr const char* icons[][2] = {
+		{"KonamiPython1", "keyboardmania-line"},
+		{"HDD", "msd-line"}
+	};
+
+	for (size_t i = 0; i < std::size(icons); i++)
+	{
+		if (m_device_type == icons[i][0])
+			return QIcon::fromTheme(icons[i][1]);
+	}
+
 	return QIcon::fromTheme("keyboardmania-line");
 }
 

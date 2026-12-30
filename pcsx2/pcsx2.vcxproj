@@ -435,6 +435,7 @@
     <ClCompile Include="LayeredSettingsInterface.cpp" />
     <ClCompile Include="PINE.cpp" />
     <ClCompile Include="FireWire\deviceproxy.cpp" />
+    <ClCompile Include="FireWire\Devices\HDD.cpp" />
     <ClCompile Include="FireWire\Devices\KonamiPython1.cpp" />
     <ClCompile Include="FireWire\FireWire.cpp" />
     <ClCompile Include="PerformanceMetrics.cpp" />
@@ -909,6 +910,7 @@
     <ClInclude Include="PINE.h" />
     <ClInclude Include="FireWire\FireWireDevice.h" />
     <ClInclude Include="FireWire\deviceproxy.h" />
+    <ClInclude Include="FireWire\Devices\HDD.h" />
     <ClInclude Include="FireWire\Devices\KonamiPython1.h" />
     <ClInclude Include="FireWire\FireWire.h" />
     <ClInclude Include="PerformanceMetrics.h" />

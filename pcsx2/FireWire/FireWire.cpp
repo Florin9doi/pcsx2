@@ -24,6 +24,7 @@ s8* fwregs;
 
 namespace
 {
+	constexpr bool FW_DEBUG_LOGS = true;
 	constexpr bool FW_VERBOSE_LOGS = false;
 	constexpr u32 FW_BUS_RESET_LOG_LIMIT = 4;
 	constexpr u32 FW_DISCOVERY_LOG_LIMIT = 16;
@@ -42,16 +43,17 @@ namespace
 	constexpr u32 IEEE1394_TCODE_READQ = 4;
 	constexpr u32 IEEE1394_TCODE_READB = 5;
 	constexpr u32 IEEE1394_TCODE_READQ_RESPONSE = 6;
-
+	enum : u8 {
+		SELF_ID_PORT_NOT_CONNECTED = 1,
+		SELF_ID_PORT_CONN_TO_PARENT = 2, // child
+		SELF_ID_PORT_CONN_TO_CHILD = 3, // parent
+	};
 	constexpr u8 PHY_SELF_ID_PACKET = 0xe1;
 	constexpr u32 REMOTE_PHY_ID = 0;
 	constexpr u32 LOCAL_PHY_ID = 1;
 	constexpr u32 REMOTE_RESPONSE_SPEED = 2;
 	constexpr u32 IEEE1394_ACK_COMPLETE = 1;
 	constexpr u32 IEEE1394_ACK_PEND = 2;
-	constexpr u32 SELF_ID_PORT_NOT_CONNECTED = 1;
-	constexpr u32 SELF_ID_PORT_PARENT = 2;
-	constexpr u32 SELF_ID_PORT_CHILD = 3;
 	constexpr u32 LOCAL_NODE_ID = 0xffc0 | LOCAL_PHY_ID;
 	constexpr u32 LOCAL_NODE_ID_REGISTER = (0x3ffu << 22) | (LOCAL_PHY_ID << 16) | 1u;
 
@@ -189,16 +191,28 @@ namespace
 
 	u32 BuildSelfIdQuad(u32 phy_id, u32 port0, u32 port1, u32 port2)
 	{
-		return 0x80000000u | (phy_id << 24) | (1u << 22) | (0x3fu << 16) | (2u << 14) | (4u << 8) |
-			(port0 << 6) | (port1 << 4) | (port2 << 2);
+		return (1 << 31) // self id packet
+			| (phy_id << 24) // phy_ID / physical_ID
+			| (1u << 22) // L / link_active
+			| (0x3fu << 16) // gap_cnt / gap_count
+			| (2u << 14) // sp / PHY_SPEED
+			| (4u << 8) // pwr / POWER_CLASS
+			| (port0 << 6) | (port1 << 4) | (port2 << 2);
 	}
 
 	void QueueSelfIdPacket()
 	{
+		// ilinkman
 		QueueDbufR0Rx(PHY_SELF_ID_PACKET);
-		QueueDbufR0Rx(BuildSelfIdQuad(REMOTE_PHY_ID, SELF_ID_PORT_PARENT, 0, 0));
-		QueueDbufR0Rx(BuildSelfIdQuad(LOCAL_PHY_ID, SELF_ID_PORT_CHILD, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED));
+		QueueDbufR0Rx(BuildSelfIdQuad(REMOTE_PHY_ID, SELF_ID_PORT_CONN_TO_PARENT, 0, 0));
+		QueueDbufR0Rx(BuildSelfIdQuad(LOCAL_PHY_ID, SELF_ID_PORT_CONN_TO_CHILD, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED));
 		QueueDbufR0Rx(1); // End marker consumed by the self-ID parser.
+
+		// ps2sdk
+		QueueUbufRx(PHY_SELF_ID_PACKET);
+		QueueUbufRx(BuildSelfIdQuad(REMOTE_PHY_ID, SELF_ID_PORT_CONN_TO_PARENT, 0, 0));
+		QueueUbufRx(BuildSelfIdQuad(LOCAL_PHY_ID, SELF_ID_PORT_CONN_TO_CHILD, SELF_ID_PORT_NOT_CONNECTED, SELF_ID_PORT_NOT_CONNECTED));
+		QueueUbufRx(1); // End marker consumed by the self-ID parser.
 	}
 
 	void TriggerBusReset()
@@ -229,7 +243,7 @@ namespace
 		const u32 tlabel = (request_header >> 10) & 0x3f;
 		const u32 dest_node = request_offset_high >> 16;
 		const u32 bus_id = dest_node >> 6;
-		if (FW_VERBOSE_LOGS)
+		if (FW_DEBUG_LOGS)
 			DevCon.WriteLn("FW HLE: queue UBUF WRITE_RESPONSE req_hdr=0x%x tlabel=0x%x dest_node=0x%x bus=0x%x", request_header, tlabel, dest_node, bus_id);
 
 		QueueUbufRx((bus_id << 22) | (REMOTE_RESPONSE_SPEED << 16) | (tlabel << 10) | (1u << 8) | (IEEE1394_TCODE_WRITE_RESPONSE << 4));
@@ -251,7 +265,7 @@ namespace
 	{
 		const u32 tlabel = (request_header >> 10) & 0x3f;
 		const u32 bus_id = dest_node >> 6;
-		if (FW_VERBOSE_LOGS)
+		if (FW_DEBUG_LOGS)
 			DevCon.WriteLn("FW HLE: queue UBUF READQ_RESPONSE req_hdr=0x%x tlabel=0x%x dest_node=0x%x bus=0x%x value=0x%x", request_header, tlabel, dest_node, bus_id, value);
 
 		QueueUbufRx((bus_id << 22) | (REMOTE_RESPONSE_SPEED << 16) | (tlabel << 10) | (1u << 8) | (IEEE1394_TCODE_READQ_RESPONSE << 4));
@@ -264,7 +278,7 @@ namespace
 
 	void QueuePendingDbufQuadWrite(u32 offset_high, u32 offset_low, u32 payload)
 	{
-		if (ShouldLogLimited(s_remote_write_log_count, FW_REMOTE_WRITE_LOG_LIMIT))
+		if (FW_DEBUG_LOGS)
 			DevCon.WriteLn("FW HLE: queue DBUF WRITEQ off_hi=0x%x off_low=0x%x payload=0x%x", offset_high, offset_low, payload);
 		s_pending_dbuf_r0_rx_dma.emplace_back();
 		s_pending_dbuf_r0_rx_fifo.push_back((0x3ffu << 22) | (REMOTE_RESPONSE_SPEED << 16) | (1u << 10) | (IEEE1394_TCODE_WRITEQ << 4));
@@ -652,7 +666,7 @@ namespace
 			const u64 offset = ((s_ubuf_tx_fifo[1] & 0xffffull) << 32) | s_ubuf_tx_fifo[2];
 			u32 value = 0;
 			const bool handled = s_active_device && s_active_device->ReadQuadlet(offset, &value);
-			if (FW_VERBOSE_LOGS && ShouldLogLimited(s_discovery_log_count, FW_DISCOVERY_LOG_LIMIT))
+			if (FW_DEBUG_LOGS)
 			{
 				DevCon.WriteLn("FW HLE: UBUF read hdr=0x%x tlabel=0x%x node=0x%x off=0x%llx value=0x%x handled=%u",
 					header, (header >> 10) & 0x3f, node, offset, value, handled ? 1 : 0);
@@ -671,7 +685,214 @@ namespace
 		if (!FW_VERBOSE_LOGS)
 			return;
 
-		DevCon.WriteLn("FW: %s 0x%x: 0x%x", write ? "write" : "read", addr, value);
+		const char* mode;
+		const char* writeS = "write";
+		const char* readS = "read";
+		if (write)
+			mode = writeS;
+		else
+			mode = readS;
+
+		switch (addr)
+		{
+		case FW_NODE_ID:
+			DevCon.WriteLn("FW: %s node id 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CYCLE_TIME:
+			DevCon.WriteLn("FW: %s cycle time 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CTRL0:
+			DevCon.WriteLn("FW: %s ctrl 0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CTRL1:
+			DevCon.WriteLn("FW: %s ctrl 1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CTRL2:
+			DevCon.WriteLn("FW: %s ctrl 2 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_PHY_ACCESS:
+			DevCon.WriteLn("FW: %s PHY Access 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_INTR0:
+			DevCon.WriteLn("FW: %s interrupt 0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_INTR0_MASK:
+			DevCon.WriteLn("FW: %s interrupt mask 0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_INTR1:
+			DevCon.WriteLn("FW: %s interrupt 1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_INTR1_MASK:
+			DevCon.WriteLn("FW: %s interrupt mask 1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_INTR2:
+			DevCon.WriteLn("FW: %s interrupt 2 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_INTR2_MASK:
+			DevCon.WriteLn("FW: %s interrupt mask 2 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DMAR:
+			DevCon.WriteLn("FW: %s dmar 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_ACK_STAT:
+			DevCon.WriteLn("FW: %s ack status 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_UBUF_TX_NEXT:
+			DevCon.WriteLn("FW: %s ubuf transmit next 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_UBUF_TX_LAST:
+			DevCon.WriteLn("FW: %s ubuf transmit last 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_UBUF_TX_CLR:
+			DevCon.WriteLn("FW: %s ubuf transmit clear 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_UBUF_RX_CLR:
+			DevCon.WriteLn("FW: %s ubuf receive clear 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_UBUF_RX:
+			DevCon.WriteLn("FW: %s ubuf receive 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_UBUF_RX_LVL:
+			DevCon.WriteLn("FW: %s ubuf receive level 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_REG_7C:
+			DevCon.WriteLn("FW: %s power management register 0x%x: 0x%x", mode, addr, value);
+			// iLinkman sets this to 0x40 then 0x0 after delay to shutdown the link and phy
+			// Konami loader sets this to 0x41 on boot, likely to do the same?
+			// Then sets value to 0x1
+			break;
+		case FW_PHT_CTRL0:
+			DevCon.WriteLn("FW: %s PHT ctrl st r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_PHT_SPLIT0:
+			DevCon.WriteLn("FW: %s PHT split to r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_PHT_REQ_HDR0:
+			DevCon.WriteLn("FW: %s PHT req res hdr0 r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_PHT_REQ_HDR1:
+			DevCon.WriteLn("FW: %s PHT req res hdr1 r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_PHT_REQ_HDR2:
+			DevCon.WriteLn("FW: %s PHT req res hdr2 r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CH_SEL_HI0:
+			DevCon.WriteLn("FW: %s STR x NID Sel0 r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CH_SEL_LO0:
+			DevCon.WriteLn("FW: %s STR x NID Sel1 r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f80849c:
+			DevCon.WriteLn("FW: %s STR x HDR r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084a0:
+			DevCon.WriteLn("FW: %s STT x HDR r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084a4:
+			DevCon.WriteLn("FW: %s DTrans CTRL 0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084a8:
+			DevCon.WriteLn("FW: %s CIP Hdr Tx 0 r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084ac:
+			DevCon.WriteLn("FW: %s CIP Hdr Tx 1 r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084b0:
+			DevCon.WriteLn("FW: %s padding 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084b4:
+			DevCon.WriteLn("FW: %s STT x time stamp offset r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DMA_CTRL0:
+			DevCon.WriteLn("FW: %s dma ctrl SR0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DMA_RX_THRSH0:
+			DevCon.WriteLn("FW: %s dma trans TRSH0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DBUF_FIFO_LV0:
+			if (write)
+				DevCon.WriteLn("FW: %s dbuf FIFO lvl r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DBUF_TX_DATA0:
+			DevCon.WriteLn("FW: %s dbuf Tx data r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DBUF_RX_DATA:
+			if (write)
+				DevCon.WriteLn("FW: %s dbuf Rx data r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084cc:
+			DevCon.WriteLn("FW: %s dbuf watermarks r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f8084d0:
+			DevCon.WriteLn("FW: %s dbuf FIFO size r0 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_PHT_CTRL1:
+			DevCon.WriteLn("FW: %s PHT ctrl st r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_PHT_SPLIT1:
+			DevCon.WriteLn("FW: %s PHT split to r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808508:
+			DevCon.WriteLn("FW: %s PHT req res hdr0 r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f80850c:
+			DevCon.WriteLn("FW: %s PHT req res hdr1 r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808510:
+			DevCon.WriteLn("FW: %s PHT req res hdr2 r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CH_SEL_HI1:
+			DevCon.WriteLn("FW: %s STR x NID Sel0 r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_CH_SEL_LO1:
+			DevCon.WriteLn("FW: %s STR x NID Sel1 r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f80851c:
+			DevCon.WriteLn("FW: %s STR x HDR r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808520:
+			DevCon.WriteLn("FW: %s STT x HDR r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808524:
+			DevCon.WriteLn("FW: %s DTrans CTRL 1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808528:
+			DevCon.WriteLn("FW: %s CIP Hdr Tx 0 r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f80852c:
+			DevCon.WriteLn("FW: %s CIP Hdr Tx 1 r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808530:
+			DevCon.WriteLn("FW: %s padding 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808534:
+			DevCon.WriteLn("FW: %s STT x time stamp offset r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DMA_CTRL1:
+			DevCon.WriteLn("FW: %s dma ctrl SR1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DMA_RX_THRSH1:
+			DevCon.WriteLn("FW: %s dma trans TRSH1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DBUF_FIFO_LV1:
+			DevCon.WriteLn("FW: %s dbuf FIFO lvl r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case FW_DBUF_TX_DATA1:
+			DevCon.WriteLn("FW: %s dbuf Tx data r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808548:
+			DevCon.WriteLn("FW: %s dbuf Rx data r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f80854c:
+			DevCon.WriteLn("FW: %s dbuf watermarks r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		case 0x1f808550:
+			DevCon.WriteLn("FW: %s dbuf FIFO size r1 0x%x: 0x%x", mode, addr, value);
+			break;
+		default:
+			DevCon.WriteLn("FW: %s unk reg 0x%x: 0x%x", mode, addr, value);
+			break;
+		}
 	}
 }
 
@@ -910,6 +1131,10 @@ void FWwrite32(u32 addr, u32 value)
 void FWwriteDMA(u32* pMem, int size)
 {
 	Console.Warning("FW DMA: FWwriteDMA: size %x", size);
+	//for (int i = 0; i < size / 4; i++)
+	//{
+	//	Console.Warning(" - %08x", pMem[i]);
+	//}
 
 	const u32 base = FW_PHT_CTRL0;
 	const u32 hdr0 = fwRu32(base + 0x08);

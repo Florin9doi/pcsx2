@@ -2,13 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "FireWire/deviceproxy.h"
-
+#include "FireWire/Devices/HDD.h"
 #include "FireWire/Devices/KonamiPython1.h"
 
 #include "Host.h"
-
 #include "common/SettingsInterface.h"
-
 #include <algorithm>
 
 namespace FireWire
@@ -18,8 +16,9 @@ namespace FireWire
 		constexpr const char* FIREWIRE_CONFIG_SECTION = "FireWire";
 		constexpr const char* FIREWIRE_DEVICE_KEY = "Device";
 		constexpr const char* FIREWIRE_DEVICE_NONE = "None";
-		constexpr const char* FIREWIRE_DEFAULT_DEVICE = FIREWIRE_DEVICE_NONE;
 		constexpr const char* FIREWIRE_P1IO_DEVICE = "KonamiPython1";
+		constexpr const char* FIREWIRE_HDD_DEVICE = "HDD";
+		constexpr const char* FIREWIRE_DEFAULT_DEVICE = FIREWIRE_HDD_DEVICE;
 
 		const FireWireDeviceProxy* s_active_device_proxy = nullptr;
 		FireWireDevice* s_active_device = nullptr;
@@ -144,6 +143,7 @@ namespace FireWire
 			return;
 
 		inst.Add(DEVTYPE_KONAMI_PYTHON1, new Devices::KonamiPython1DeviceProxy());
+		inst.Add(DEVTYPE_HDD, new Devices::HDDDeviceProxy());
 	}
 
 	void RegisterDevice::Unregister()

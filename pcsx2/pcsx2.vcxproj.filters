@@ -845,6 +845,9 @@
     <ClCompile Include="FireWire\deviceproxy.cpp">
       <Filter>System\Ps2\Iop\FW</Filter>
     </ClCompile>
+    <ClCompile Include="FireWire\Devices\HDD.cpp">
+      <Filter>System\Ps2\Iop\FW</Filter>
+    </ClCompile>
     <ClCompile Include="FireWire\Devices\KonamiPython1.cpp">
       <Filter>System\Ps2\Iop\FW</Filter>
     </ClCompile>
@@ -1800,6 +1803,9 @@
       <Filter>System\Ps2\Iop\FW</Filter>
     </ClInclude>
     <ClInclude Include="FireWire\deviceproxy.h">
+      <Filter>System\Ps2\Iop\FW</Filter>
+    </ClInclude>
+    <ClInclude Include="FireWire\Devices\HDD.h">
       <Filter>System\Ps2\Iop\FW</Filter>
     </ClInclude>
     <ClInclude Include="FireWire\Devices\KonamiPython1.h">

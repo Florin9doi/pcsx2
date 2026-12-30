@@ -19,7 +19,7 @@ class FireWireDeviceWidget final : public QWidget
 	Q_OBJECT
 
 public:
-	FireWireDeviceWidget(QWidget* parent, ControllerSettingsWindow* dialog);
+	FireWireDeviceWidget(QWidget* parent, ControllerSettingsWindow* dialog, u32 port);
 	~FireWireDeviceWidget();
 
 	QIcon getIcon() const;
@@ -44,5 +44,7 @@ private:
 
 	ControllerSettingsWindow* m_dialog;
 	std::string m_config_section;
+	std::string m_device_type;
+	u32 m_port_number;
 	QWidget* m_bindings_widget = nullptr;
 };
