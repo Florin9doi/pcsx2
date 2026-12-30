@@ -7,6 +7,8 @@
 #include "Common.h"
 #include "DEV9.h"
 
+#include "ps2/BiosTools.h"
+
 #define PAGE_SIZE_BITS 9
 #define PAGE_SIZE (1 << PAGE_SIZE_BITS)
 #define ECC_SIZE (16)
@@ -71,19 +73,21 @@ void FLASHinit()
 	calculateECC(data);
 	ctrl = FLASH_PP_READY;
 
-	FILE* fd = fopen("flash.dat", "rb");
-	if (fd != NULL)
+	// XFROM image with the spare area: 528 bytes per page (CARD_SIZE_ECC), named like the BIOS
+	// (<bios>.xfrom, the PSX loads its OSD from it). Writes stay in memory.
+	memset(file, 0xFF, CARD_SIZE_ECC);
+	std::string path;
+	const FileSystem::ManagedCFilePtr fp = OpenBiosCompanionFile("xfrom", &path);
+	if (!fp)
 	{
-		const size_t ret = fread(file, 1, CARD_SIZE_ECC, fd);
-		if (ret != CARD_SIZE_ECC)
-		{
-			XFROM_LOG("DEV9: Reading error.");
-		}
-
-		fclose(fd);
+		XFROM_LOG("DEV9: No flash image next to the BIOS (.xfrom).");
+		return;
 	}
+	const size_t ret = std::fread(file, 1, CARD_SIZE_ECC, fp.get());
+	if (ret != CARD_SIZE_ECC)
+		Console.Warning("DEV9: Flash image '%s' has %zu bytes, expected %u (with ECC).", path.c_str(), ret, CARD_SIZE_ECC);
 	else
-		memset(file, 0xFF, CARD_SIZE_ECC);
+		DevCon.WriteLn("DEV9: Loaded flash image '%s'.", path.c_str());
 }
 
 u32 FLASHread32(u32 addr, int size)

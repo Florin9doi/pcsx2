@@ -211,17 +211,28 @@ static void ChecksumIt(u32& result, u32 offset, u32 size)
 // Parameters:
 //   ext - extension of the sub-component to load. Valid options are rom1 and rom2.
 //
-static void LoadExtraRom(const char* ext, u32 offset, u32 size)
+FileSystem::ManagedCFilePtr OpenBiosCompanionFile(const char* ext, std::string* path)
 {
 	// Try first a basic extension concatenation (normally results in something like name.bin.rom1),
 	// then the name properly extensioned (name.rom1). The case of the extension may differ (PSX dumps use .ROM1).
-	FileSystem::ManagedCFilePtr fp;
+	if (BiosPath.empty())
+		return {};
 	for (const std::string& name : {StringUtil::StdStringFromFormat("%s.%s", BiosPath.c_str(), ext), Path::ReplaceExtension(BiosPath, ext)})
 	{
-		fp = FileSystem::OpenManagedCFileTryIgnoreCase(name.c_str(), "rb");
+		FileSystem::ManagedCFilePtr fp = FileSystem::OpenManagedCFileTryIgnoreCase(name.c_str(), "rb");
 		if (fp)
-			break;
+		{
+			if (path)
+				*path = name;
+			return fp;
+		}
 	}
+	return {};
+}
+
+static void LoadExtraRom(const char* ext, u32 offset, u32 size)
+{
+	FileSystem::ManagedCFilePtr fp = OpenBiosCompanionFile(ext);
 
 	const s64 filesize = fp ? FileSystem::FSize64(fp.get()) : 0;
 	if (filesize <= 0)

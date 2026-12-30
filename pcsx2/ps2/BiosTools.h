@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "common/FileSystem.h"
+
 #include <string>
 #include <vector>
 
@@ -118,6 +120,10 @@ extern bool IsBIOS(const char* filename, u32& version, std::string& description,
 extern bool IsBIOSAvailable(const std::string& full_path);
 
 extern bool LoadBIOS(bool prefer_arcade_bios = false);
+
+// Opens a file next to the loaded BIOS, named like it with another extension: <bios>.<ext> or <bios
+// without its extension>.<ext>, in any case. Used for ROM1/ROM2 and the PSX's XFROM and DVRP firmware.
+extern FileSystem::ManagedCFilePtr OpenBiosCompanionFile(const char* ext, std::string* path = nullptr);
 extern void CopyBIOSToMemory();
 
 // Values in [][0] are the names on BIOSes v1.70 and below.
