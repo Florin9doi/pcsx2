@@ -136,6 +136,8 @@ extern bool IsBIOS(const char* filename, u32& version, std::string& description,
 // Whether a BIOS with this ROMVER belongs to a PSX (DESR).
 extern bool BiosRomverIsPSX(std::string_view romver);
 extern bool IsBIOSAvailable(const std::string& full_path);
+// Reads a file of the BIOS's ROM directory, like OSDVER. Empty if the BIOS doesn't have it.
+extern std::string ReadBiosRomFile(const char* bios_path, const char* name);
 
 // override_path: a BIOS file which replaces the configured one (-biosfile).
 extern bool LoadBIOS(bool prefer_arcade_bios = false, const std::string& override_path = {});

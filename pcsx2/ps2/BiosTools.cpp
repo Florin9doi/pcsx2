@@ -369,6 +369,35 @@ bool IsBIOS(const char* filename, u32& version, std::string& description, u32& r
 	return LoadBiosVersion(fp.get(), version, description, region, zone, serial, romver);
 }
 
+std::string ReadBiosRomFile(const char* bios_path, const char* name)
+{
+	const std::optional<std::vector<u8>> data = FileSystem::ReadBinaryFile(bios_path);
+	if (!data.has_value())
+		return {};
+
+	// The ROM directory starts with the entry of RESET, the first file. Files are aligned to 16 bytes.
+	const u8* const begin = data->data();
+	const size_t size = data->size();
+	static constexpr char reset[10] = "RESET";
+	size_t dir = 0;
+	while (dir + sizeof(romdir) <= size && std::memcmp(begin + dir, reset, sizeof(reset)) != 0)
+		dir += 16;
+	size_t offset = 0;
+	for (; dir + sizeof(romdir) <= size && begin[dir] != 0; dir += sizeof(romdir))
+	{
+		romdir rd;
+		std::memcpy(&rd, begin + dir, sizeof(rd));
+		if (std::strncmp(rd.fileName, name, sizeof(rd.fileName)) == 0)
+		{
+			if (offset + rd.fileSize > size)
+				break;
+			return std::string(reinterpret_cast<const char*>(begin + offset), rd.fileSize);
+		}
+		offset += (rd.fileSize + 15) & ~15u;
+	}
+	return {};
+}
+
 bool IsBIOSAvailable(const std::string& full_path)
 {
 	// We can't use EmuConfig here since it may not be loaded yet.

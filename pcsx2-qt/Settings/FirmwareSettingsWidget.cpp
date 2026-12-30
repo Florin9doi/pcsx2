@@ -586,7 +586,8 @@ void FirmwareSettingsWidget::onEditEEPROMClicked()
 	const BiosFile* bios = currentBios();
 	const Model* model = bios ? bios->model : nullptr;
 	EEPROMEditorDialog dlg(QtUtils::GetRootWidget(this), path, GetEepromLayout(model, bios ? bios->version : 0), GetFlags(model),
-		Host::GetBaseStringSettingValue("Security", "MgEncryptedKeyStoreFile"));
+		Host::GetBaseStringSettingValue("Security", "MgEncryptedKeyStoreFile"), bios ? bios->version : 0, bios ? bios->romver : std::string(),
+		bios ? ReadBiosRomFile(Path::Combine(m_bios_dir, bios->name).c_str(), "OSDVER") : std::string());
 	if (dlg.isLoaded())
 		dlg.exec();
 }

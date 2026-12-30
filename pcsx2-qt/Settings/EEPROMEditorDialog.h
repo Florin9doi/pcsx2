@@ -12,19 +12,23 @@
 #include <vector>
 
 class QCheckBox;
+class QComboBox;
+class QFormLayout;
 class QLineEdit;
 class QPushButton;
 
 // Edits the fields of a MechaCon EEPROM (NVM file) which identify the console: model name, i.LINK ID, console ID and,
-// depending on the model, the region parameters, the MAC address and the encrypted region code. The fields come from
-// a table in the .cpp (layout and ModelFlags decide which are shown). Checksums of the changed fields are updated.
+// depending on the model, the region parameters, the MAC address and the encrypted region code, and the system settings
+// of the OSD (language, time zone, screen). The fields come from tables in the .cpp (layout and ModelFlags decide which
+// are shown). Checksums of the changed fields are updated.
 class EEPROMEditorDialog : public QDialog
 {
 	Q_OBJECT
 
 public:
+	// bios_version, romver and osdver (rom0:OSDVER, may be empty) decide which languages the browser offers.
 	EEPROMEditorDialog(QWidget* parent, std::string path, ConsoleModels::EepromLayout layout, u32 model_flags,
-		const std::string& eks_path);
+		const std::string& eks_path, u32 bios_version, const std::string& romver, const std::string& osdver);
 	~EEPROMEditorDialog();
 
 	bool isLoaded() const { return m_loaded; }
@@ -35,6 +39,7 @@ private Q_SLOTS:
 
 public:
 	struct FieldDesc; // an entry of the field table
+	struct SettingDesc; // an entry of the OSD settings table
 
 private:
 	struct Field
@@ -44,9 +49,20 @@ private:
 		QString original;
 	};
 
+	struct Setting
+	{
+		const SettingDesc* desc;
+		QComboBox* combo; // its data is the value (time zone: the city, the zone ID)
+		u32 original;
+	};
+
 	QString readField(const FieldDesc& f) const;
 	bool parseField(const Field& f, std::vector<u8>* out, QString* error) const;
 	void updateChecksum(const FieldDesc& f);
+	void addSettings(QWidget* box, ConsoleModels::EepromLayout layout);
+	void addTimeZone(QFormLayout* form, const SettingDesc& desc, QComboBox* city, u32 value);
+	u32 readSetting(const SettingDesc& s) const;
+	void writeSetting(const SettingDesc& s, u32 value);
 
 	std::string m_path;
 	std::vector<u8> m_data;
@@ -56,6 +72,9 @@ private:
 	u32 m_osd_config_offset = 0;
 	bool m_reset_settings = false;
 	QPushButton* m_reset_button = nullptr;
+	std::vector<Setting> m_settings;
+	u32 m_languages = ~0u; // bits of the languages the browser offers
+	QComboBox* m_time_zone_offset = nullptr;
 
 	std::vector<Field> m_fields;
 
