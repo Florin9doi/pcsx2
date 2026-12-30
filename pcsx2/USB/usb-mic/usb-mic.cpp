@@ -92,7 +92,30 @@ namespace usb_mic
 		/* properties */
 		std::vector<int16_t> buffer[2];
 		//uint8_t  fifo[2][200]; //on-chip 400byte fifo
+
+		MicrophoneType type;
+		uint16_t feature_unit; // wIndex of the requests for the recording volume
+		uint8_t in_endpoint;
+
+		bool buffering; // iMic: send silence until the host has delivered enough samples
+		uint32_t latency; // ms
 	};
+
+	struct StreamFormat
+	{
+		int channels;
+		int sample_size;
+	};
+
+	static constexpr int IMIC_RECORDING_INTERFACE = 2;
+
+	static StreamFormat GetStreamFormat(const SINGSTARMICState* s)
+	{
+		if (s->type == MIC_IMIC)
+			return {(s->f.intf == 3) ? 2 : 1, (s->f.intf == 1) ? 1 : 2};
+
+		return {(s->f.intf == 2) ? 2 : 1, 2};
+	}
 
 	static const USBDescStrings singstar_desc_strings = {
 		"",
@@ -111,6 +134,12 @@ namespace usb_mic
 		"",
 		"AKM",
 		"AK5370"
+	};
+
+	static const USBDescStrings imic_desc_strings = {
+		"",
+		"Griffin Technology, Inc",
+		"iMic USB audio system",
 	};
 
 	/* descriptor dumped from a real singstar MIC adapter */
@@ -645,6 +674,363 @@ namespace usb_mic
 		0x00, 0x00,  // wLockDelay 0
 	};
 
+	// Griffin iMic with bcdDevice 0.06, a sound card with playback (interface 1) and recording (interface 2)
+	static const uint8_t imic_dev_descriptor[] = {
+		0x12,        // bLength
+		0x01,        // bDescriptorType (Device)
+		0x10, 0x01,  // bcdUSB 1.10
+		0x00,        // bDeviceClass (Use class information in the Interface Descriptors)
+		0x00,        // bDeviceSubClass
+		0x00,        // bDeviceProtocol
+		0x08,        // bMaxPacketSize0 8
+		0x7d, 0x07,  // idVendor 0x077d
+		0xaf, 0x07,  // idProduct 0x07af
+		0x06, 0x00,  // bcdDevice 0.06
+		0x01,        // iManufacturer (String Index)
+		0x02,        // iProduct (String Index)
+		0x00,        // iSerialNumber (String Index)
+		0x01,        // bNumConfigurations 1
+	};
+
+	static const uint8_t imic_config_descriptor[] = {
+		0x09,        // bLength
+		0x02,        // bDescriptorType (Configuration)
+		0x58, 0x01,  // wTotalLength 344
+		0x03,        // bNumInterfaces 3
+		0x01,        // bConfigurationValue
+		0x03,        // iConfiguration (String Index)
+		0x80,        // bmAttributes
+		0x32,        // bMaxPower 100mA
+
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x00,        // bInterfaceNumber 0
+		0x00,        // bAlternateSetting
+		0x00,        // bNumEndpoints 0
+		0x01,        // bInterfaceClass (Audio)
+		0x01,        // bInterfaceSubClass (Audio Control)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x0a,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_INTERFACE -> HEADER)
+		0x00, 0x01,  // bcdADC 1.00
+		0x4e, 0x00,  // wTotalLength 78
+		0x02,        // binCollection 0x02
+		0x01,        // baInterfaceNr 1
+		0x02,        // baInterfaceNr 2
+
+		0x0C,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x02,        // bDescriptorSubtype (CS_INTERFACE -> INPUT_TERMINAL)
+		0x0c,        // bTerminalID
+		0x01, 0x01,  // wTerminalType (USB Streaming)
+		0x0b,        // bAssocTerminal
+		0x02,        // bNrChannels 2
+		0x03, 0x00,  // wChannelConfig (Left and Right Front)
+		0x00,        // iChannelNames
+		0x00,        // iTerminal
+
+		0x0d,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x06,        // bDescriptorSubtype (CS_INTERFACE -> FEATURE_UNIT)
+		0x01,        // bUnitID
+		0x0c,        // bSourceID
+		0x02,        // bControlSize 2
+		0x55, 0x01,  // bmaControls[0] (Mute,Bass,Treble,Automatic)
+		0x02, 0x00,  // bmaControls[1] (Volume)
+		0x02, 0x00,  // bmaControls[2] (Volume)
+		0x00,        // iFeature
+
+		0x09,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x03,        // bDescriptorSubtype (CS_INTERFACE -> OUTPUT_TERMINAL)
+		0x0e,        // bTerminalID
+		0x01, 0x03,  // wTerminalType (Speaker)
+		0x00,        // bAssocTerminal
+		0x01,        // bSourceID
+		0x00,        // iTerminal
+
+		0x0C,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x02,        // bDescriptorSubtype (CS_INTERFACE -> INPUT_TERMINAL)
+		0x0b,        // bTerminalID
+		0x01, 0x02,  // wTerminalType (Microphone)
+		0x0c,        // bAssocTerminal
+		0x02,        // bNrChannels 2
+		0x03, 0x00,  // wChannelConfig (Left and Right Front)
+		0x00,        // iChannelNames
+		0x00,        // iTerminal
+
+		0x0d,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x06,        // bDescriptorSubtype (CS_INTERFACE -> FEATURE_UNIT)
+		0x06,        // bUnitID
+		0x0b,        // bSourceID
+		0x02,        // bControlSize 2
+		0x03, 0x00,  // bmaControls[0] (Mute, volume)
+		0x00, 0x00,  // bmaControls[1] (none)
+		0x00, 0x00,  // bmaControls[2] (none)
+		0x00,        // iFeature
+
+		0x09,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x03,        // bDescriptorSubtype (CS_INTERFACE -> OUTPUT_TERMINAL)
+		0x0d,        // bTerminalID
+		0x01, 0x01,  // wTerminalType (USB Streaming)
+		0x00,        // bAssocTerminal
+		0x06,        // bSourceID
+		0x00,        // iTerminal
+
+		// out off
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x01,        // bInterfaceNumber 1
+		0x00,        // bAlternateSetting
+		0x00,        // bNumEndpoints 0
+		0x01,        // bInterfaceClass (Audio)
+		0x02,        // bInterfaceSubClass (Audio Streaming)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		// out mono
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x01,        // bInterfaceNumber 1
+		0x01,        // bAlternateSetting
+		0x01,        // bNumEndpoints 1
+		0x01,        // bInterfaceClass (Audio)
+		0x02,        // bInterfaceSubClass (Audio Streaming)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x07,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_INTERFACE -> AS_GENERAL)
+		0x0c,        // bTerminalLink
+		0x00,        // bDelay 0
+		0x01, 0x00,  // wFormatTag (PCM)
+
+		0x0e,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x02,        // bDescriptorSubtype (CS_INTERFACE -> FORMAT_TYPE)
+		0x01,        // bFormatType 1
+		0x01,        // bNrChannels (Mono)
+		0x02,        // bSubFrameSize 2
+		0x10,        // bBitResolution 16
+		0x00,        // bSamFreqType (Continuous)
+		0x00, 0x19, 0x00,  // tLowerSamFreq 6400 Hz
+		0x80, 0xBB, 0x00,  // tUpperSamFreq 48000 Hz
+
+		0x09,        // bLength
+		0x05,        // bDescriptorType (See Next Line)
+		0x01,        // bEndpointAddress (OUT/H2D)
+		0x09,        // bmAttributes (Isochronous, Adaptive, Data EP)
+		0x64, 0x00,  // wMaxPacketSize 100
+		0x01,        // bInterval 1 (unit depends on device speed)
+		0x00,        // bRefresh
+		0x00,        // bSyncAddress
+
+		0x07,        // bLength
+		0x25,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_ENDPOINT -> EP_GENERAL)
+		0x01,        // bmAttributes (Sampling Freq Control)
+		0x02,        // bLockDelayUnits
+		0x01, 0x00,  // wLockDelay 1
+
+		// out stereo
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x01,        // bInterfaceNumber 1
+		0x02,        // bAlternateSetting
+		0x01,        // bNumEndpoints 1
+		0x01,        // bInterfaceClass (Audio)
+		0x02,        // bInterfaceSubClass (Audio Streaming)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x07,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_INTERFACE -> AS_GENERAL)
+		0x0c,        // bTerminalLink
+		0x00,        // bDelay 0
+		0x01, 0x00,  // wFormatTag (PCM)
+
+		0x0e,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x02,        // bDescriptorSubtype (CS_INTERFACE -> FORMAT_TYPE)
+		0x01,        // bFormatType 1
+		0x02,        // bNrChannels (Stereo)
+		0x02,        // bSubFrameSize 2
+		0x10,        // bBitResolution 16
+		0x00,        // bSamFreqType (Continuous)
+		0x00, 0x19, 0x00,  // tLowerSamFreq 6400 Hz
+		0x80, 0xBB, 0x00,  // tUpperSamFreq 48000 Hz
+
+		0x09,        // bLength
+		0x05,        // bDescriptorType (See Next Line)
+		0x01,        // bEndpointAddress (OUT/H2D)
+		0x09,        // bmAttributes (Isochronous, Adaptive, Data EP)
+		0xc8, 0x00,  // wMaxPacketSize 200
+		0x01,        // bInterval 1 (unit depends on device speed)
+		0x00,        // bRefresh
+		0x00,        // bSyncAddress
+
+		0x07,        // bLength
+		0x25,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_ENDPOINT -> EP_GENERAL)
+		0x01,        // bmAttributes (Sampling Freq Control)
+		0x02,        // bLockDelayUnits
+		0x01, 0x00,  // wLockDelay 1
+
+		// in off
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x02,        // bInterfaceNumber 2
+		0x00,        // bAlternateSetting
+		0x00,        // bNumEndpoints 0
+		0x01,        // bInterfaceClass (Audio)
+		0x02,        // bInterfaceSubClass (Audio Streaming)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		// in mono 8
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x02,        // bInterfaceNumber 2
+		0x01,        // bAlternateSetting
+		0x01,        // bNumEndpoints 1
+		0x01,        // bInterfaceClass (Audio)
+		0x02,        // bInterfaceSubClass (Audio Streaming)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x07,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_INTERFACE -> AS_GENERAL)
+		0x0d,        // bTerminalLink
+		0x00,        // bDelay 0
+		0x01, 0x00,  // wFormatTag (PCM)
+
+		0x0e,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x02,        // bDescriptorSubtype (CS_INTERFACE -> FORMAT_TYPE)
+		0x01,        // bFormatType 1
+		0x01,        // bNrChannels (Mono)
+		0x01,        // bSubFrameSize 1
+		0x08,        // bBitResolution 8
+		0x00,        // bSamFreqType (Continuous)
+		0x00, 0x19, 0x00,  // tLowerSamFreq 6400 Hz
+		0x80, 0xBB, 0x00,  // tUpperSamFreq 48000 Hz
+
+		0x09,        // bLength
+		0x05,        // bDescriptorType (See Next Line)
+		0x84,        // bEndpointAddress (IN/D2H)
+		0x09,        // bmAttributes (Isochronous, Adaptive, Data EP)
+		0x32, 0x00,  // wMaxPacketSize 50
+		0x01,        // bInterval 1 (unit depends on device speed)
+		0x00,        // bRefresh
+		0x00,        // bSyncAddress
+
+		0x07,        // bLength
+		0x25,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_ENDPOINT -> EP_GENERAL)
+		0x01,        // bmAttributes (Sampling Freq Control)
+		0x02,        // bLockDelayUnits
+		0x01, 0x00,  // wLockDelay 1
+
+		// in mono 16
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x02,        // bInterfaceNumber 2
+		0x02,        // bAlternateSetting
+		0x01,        // bNumEndpoints 1
+		0x01,        // bInterfaceClass (Audio)
+		0x02,        // bInterfaceSubClass (Audio Streaming)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x07,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_INTERFACE -> AS_GENERAL)
+		0x0d,        // bTerminalLink
+		0x00,        // bDelay 0
+		0x01, 0x00,  // wFormatTag (PCM)
+
+		0x0e,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x02,        // bDescriptorSubtype (CS_INTERFACE -> FORMAT_TYPE)
+		0x01,        // bFormatType 1
+		0x01,        // bNrChannels (Mono)
+		0x02,        // bSubFrameSize 2
+		0x10,        // bBitResolution 16
+		0x00,        // bSamFreqType (Continuous)
+		0x00, 0x19, 0x00,  // tLowerSamFreq 6400 Hz
+		0x80, 0xBB, 0x00,  // tUpperSamFreq 48000 Hz
+
+		0x09,        // bLength
+		0x05,        // bDescriptorType (See Next Line)
+		0x84,        // bEndpointAddress (IN/D2H)
+		0x09,        // bmAttributes (Isochronous, Adaptive, Data EP)
+		0x64, 0x00,  // wMaxPacketSize 100
+		0x01,        // bInterval 1 (unit depends on device speed)
+		0x00,        // bRefresh
+		0x00,        // bSyncAddress
+
+		0x07,        // bLength
+		0x25,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_ENDPOINT -> EP_GENERAL)
+		0x01,        // bmAttributes (Sampling Freq Control)
+		0x02,        // bLockDelayUnits
+		0x01, 0x00,  // wLockDelay 1
+
+		// in stereo
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x02,        // bInterfaceNumber 2
+		0x03,        // bAlternateSetting
+		0x01,        // bNumEndpoints 1
+		0x01,        // bInterfaceClass (Audio)
+		0x02,        // bInterfaceSubClass (Audio Streaming)
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x07,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_INTERFACE -> AS_GENERAL)
+		0x0d,        // bTerminalLink
+		0x00,        // bDelay 0
+		0x01, 0x00,  // wFormatTag (PCM)
+
+		0x0e,        // bLength
+		0x24,        // bDescriptorType (See Next Line)
+		0x02,        // bDescriptorSubtype (CS_INTERFACE -> FORMAT_TYPE)
+		0x01,        // bFormatType 1
+		0x02,        // bNrChannels (stereo)
+		0x02,        // bSubFrameSize 2
+		0x10,        // bBitResolution 16
+		0x00,        // bSamFreqType (Continuous)
+		0x00, 0x19, 0x00,  // tLowerSamFreq 6400 Hz
+		0x80, 0xBB, 0x00,  // tUpperSamFreq 48000 Hz
+
+		0x09,        // bLength
+		0x05,        // bDescriptorType (See Next Line)
+		0x84,        // bEndpointAddress (IN/D2H)
+		0x09,        // bmAttributes (Isochronous, Adaptive, Data EP)
+		0xc8, 0x00,  // wMaxPacketSize 200
+		0x01,        // bInterval 1 (unit depends on device speed)
+		0x00,        // bRefresh
+		0x00,        // bSyncAddress
+
+		0x07,        // bLength
+		0x25,        // bDescriptorType (See Next Line)
+		0x01,        // bDescriptorSubtype (CS_ENDPOINT -> EP_GENERAL)
+		0x01,        // bmAttributes (Sampling Freq Control)
+		0x02,        // bLockDelayUnits
+		0x01, 0x00,  // wLockDelay 1
+	};
+
 	static void usb_mic_handle_reset(USBDevice* dev)
 	{
 		/* XXX: do it */
@@ -662,8 +1048,11 @@ namespace usb_mic
 	{
 		const uint8_t cs = cscn >> 8;
 		const uint8_t cn = cscn - 1; /* -1 for the non-present master control */
-		const uint32_t aid = ATTRIB_ID(cs, attrib, idif);
+		const uint32_t aid = ATTRIB_ID(cs, attrib, 0x0300);
 		int ret = USB_RET_STALL;
+
+		if (idif != s->feature_unit)
+			return ret;
 
 		switch (aid)
 		{
@@ -719,8 +1108,11 @@ namespace usb_mic
 	{
 		uint8_t cs = cscn >> 8;
 		uint8_t cn = cscn - 1; /* -1 for the non-present master control */
-		uint32_t aid = ATTRIB_ID(cs, attrib, idif);
+		uint32_t aid = ATTRIB_ID(cs, attrib, 0x0300);
 		int ret = USB_RET_STALL;
+
+		if (idif != s->feature_unit)
+			return ret;
 
 		switch (aid)
 		{
@@ -767,13 +1159,16 @@ namespace usb_mic
 	{
 		uint8_t cs = cscn >> 8;
 		uint8_t cn = cscn - 1; /* -1 for the non-present master control */
-		uint32_t aid = ATTRIB_ID(cs, attrib, ep);
+		uint32_t aid = ATTRIB_ID(cs, attrib, 0x81);
 		int ret = USB_RET_STALL;
 
 		Console.Warning("usb_mic: ep control: cs=0x%x, cn=0x%X, attrib=0x%X, ep=0x%X", cs, cn, attrib, ep);
 		/*for(int i=0; i<length; i++)
 		Console.Warning("%02X ", data[i]);
 		Console.Warning("\n");*/
+
+		if (ep != s->in_endpoint)
+			return ret;
 
 		switch (aid)
 		{
@@ -822,7 +1217,11 @@ namespace usb_mic
 	static void usb_mic_set_interface(USBDevice* dev, int intf, int alt_old, int alt_new)
 	{
 		SINGSTARMICState* s = USB_CONTAINER_OF(dev, SINGSTARMICState, dev);
+		if (s->type == MIC_IMIC && intf != IMIC_RECORDING_INTERFACE)
+			return;
+
 		s->f.intf = alt_new;
+		s->buffering = true;
 #if defined(_DEBUG)
 		/* close previous debug audio output file */
 		if (file && intf > 0 && alt_old != alt_new)
@@ -912,20 +1311,46 @@ namespace usb_mic
 				//Console.Warning("token in ep: %d len: %zd\n", devep, p->iov.size);
 				{
 					//TODO
-					int outChns = s->f.intf == 2 ? 2 : 1;
+					const StreamFormat format = GetStreamFormat(s);
+					const int outChns = format.channels;
 					uint32_t frames, out_frames[2] = {0}, chn;
 					int16_t *src1, *src2;
 					int16_t* dst = (int16_t*)p->buffer_ptr;
-					size_t len = p->buffer_size;
+					size_t len = p->buffer_size * sizeof(int16_t) / format.sample_size;
 
 					// send only 1ms (bInterval) of samples
 					if (s->f.srate[0] == 48000 || s->f.srate[0] == 8000 || s->f.srate[0] == 16000)
-						len = std::min<u32>(p->buffer_size, outChns * sizeof(int16_t) * s->f.srate[0] / 1000);
+						len = std::min<u32>(len, outChns * sizeof(int16_t) * s->f.srate[0] / 1000);
 
 					//Divide 'len' bytes between 2 channels of 16 bits
 					uint32_t max_frames = len / (outChns * sizeof(uint16_t));
 
+					// 8 bit samples are collected as 16 bit and converted at the end.
+					int16_t samples8[USBAUDIO_PACKET_SIZE] = {};
+					if (format.sample_size == 1)
+					{
+						max_frames = std::min<u32>(max_frames, std::size(samples8));
+						len = max_frames * sizeof(int16_t);
+						dst = samples8;
+					}
+
 					memset(dst, 0, len);
+
+					// The host delivers samples in larger blocks than the 1 ms packets, so collect some of them first.
+					if (s->type == MIC_IMIC && s->buffering)
+					{
+						uint32_t available = 0;
+						if (s->audsrc[0]->GetFrames(&available) && available >= s->f.srate[0] * s->latency / 2000)
+						{
+							s->buffering = false;
+						}
+						else
+						{
+							p->actual_length = std::min<u32>(max_frames, s->f.srate[0] / 1000) * outChns * format.sample_size;
+							memset(p->buffer_ptr, 0, p->actual_length);
+							return;
+						}
+					}
 
 					for (int i = 0; i < 2; i++)
 					{
@@ -961,6 +1386,8 @@ namespace usb_mic
 							{
 								dst[i * outChns + off] = SetVolume(s->buffer[k][i * chn], s->f.vol[0]);
 								//dst[i * 2 + 1] = 0;
+								if (outChns > 1 && s->type == MIC_IMIC)
+									dst[i * 2 + 1] = dst[i * 2];
 							}
 
 							ret = i;
@@ -1012,7 +1439,22 @@ namespace usb_mic
 							break;
 					}
 
-					ret = ret * outChns * sizeof(int16_t);
+					// A real microphone never sends less than 1 ms of samples. Music 3000 stops recording after an empty packet
+					// and always reads 48 samples from the others.
+					if (s->type == MIC_IMIC && ret < static_cast<int>(s->f.srate[0] / 1000))
+					{
+						ret = std::min<u32>(max_frames, s->f.srate[0] / 1000);
+						s->buffering = true;
+					}
+
+					if (format.sample_size == 1)
+					{
+						// needs proper testing, no known game uses it
+						for (int i = 0; i < ret * outChns; i++)
+							p->buffer_ptr[i] = static_cast<uint8_t>(dst[i] >> 8);
+					}
+
+					ret = ret * outChns * format.sample_size;
 					p->actual_length = ret;
 
 #if 0 //defined(_DEBUG) && defined(_MSC_VER)
@@ -1064,7 +1506,7 @@ namespace usb_mic
 		if (subtype >= MIC_COUNT)
 			return nullptr;
 
-		static const bool dual_mic = subtype == MIC_SINGSTAR;
+		const bool dual_mic = subtype == MIC_SINGSTAR;
 		return CreateDevice(si, port, subtype, dual_mic, 48000, MicrophoneDevice::TypeName());
 	}
 
@@ -1074,6 +1516,10 @@ namespace usb_mic
 			return nullptr;
 
 		SINGSTARMICState* s = new SINGSTARMICState();
+		s->type = static_cast<MicrophoneType>(subtype);
+		s->feature_unit = (subtype == MIC_IMIC) ? 0x0600 : 0x0300;
+		s->in_endpoint = (subtype == MIC_IMIC) ? 0x84 : 0x81;
+		s->buffering = true;
 
 		if (dual_mic)
 		{
@@ -1110,6 +1556,7 @@ namespace usb_mic
 			const s32 latency0 = USB::GetConfigInt(si, port, devtype, "input_latency", AudioDevice::DEFAULT_LATENCY);
 			if (!dev0.empty())
 				s->audsrc[0] = AudioDevice::CreateDevice(AUDIODIR_SOURCE, 1, std::move(dev0), latency0);
+			s->latency = latency0;
 
 			s->f.mode = MIC_MODE_SINGLE;
 		}
@@ -1164,6 +1611,13 @@ namespace usb_mic
 				if (usb_desc_parse_dev(ak5370_dev_descriptor, sizeof(ak5370_dev_descriptor), s->desc, s->desc_dev) < 0)
 					goto fail;
 				if (usb_desc_parse_config(ak5370_config_descriptor, sizeof(ak5370_config_descriptor), s->desc_dev) < 0)
+					goto fail;
+				break;
+			case MIC_IMIC:
+				s->desc.str = imic_desc_strings;
+				if (usb_desc_parse_dev(imic_dev_descriptor, sizeof(imic_dev_descriptor), s->desc, s->desc_dev) < 0)
+					goto fail;
+				if (usb_desc_parse_config(imic_config_descriptor, sizeof(imic_config_descriptor), s->desc_dev) < 0)
 					goto fail;
 				break;
 		}
@@ -1246,6 +1700,7 @@ namespace usb_mic
 			TRANSLATE_NOOP("USB", "Singstar"),
 			TRANSLATE_NOOP("USB", "Logitech"),
 			TRANSLATE_NOOP("USB", "Konami"),
+			TRANSLATE_NOOP("USB", "Griffin iMic"),
 		};
 		return subtypes;
 	}
@@ -1271,6 +1726,7 @@ namespace usb_mic
 			}
 			case MIC_LOGITECH:
 			case MIC_KONAMI:
+			case MIC_IMIC:
 			default:
 			{
 				static constexpr const SettingInfo info[] = {
