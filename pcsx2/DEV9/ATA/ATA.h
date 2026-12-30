@@ -187,6 +187,14 @@ public:
 	u16 ATAreadPIO();
 	//ATAwritePIO;
 
+	// The DVRP of the PSX (DEV9/DVRP) is connected to the same drive. Its accesses are synchronous: a read waits until
+	// all queued writes are done, a write is queued like one from the IOP. Needs proper testing.
+	bool SharedReadSectors(u64 lba, u32 count, u8* buffer);
+	bool SharedWriteSectors(u64 lba, u32 count, const u8* buffer);
+	const u8* GetIdentifyData() const { return identifyData; }
+	u64 GetImageSectors() const { return hddImageSize / 512; }
+	const u8* GetSceSecurityData() const { return sceSec; }
+
 private:
 	void InitSparseSupport(const std::string& hddPath);
 

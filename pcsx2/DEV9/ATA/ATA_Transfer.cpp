@@ -6,6 +6,8 @@
 #include "common/FileSystem.h"
 #include "common/ScopedGuard.h"
 
+#include <cstring>
+
 #include "ATA.h"
 #include "ChdHddImage.h"
 #include "VhdHddImage.h"
@@ -576,4 +578,50 @@ void ATA::HDD_SetErrorAtTransferEnd()
 		HDD_SetLBA(currSect);
 		Console.Error("DEV9: ATA: Transfer from invalid LBA %lu", currSect);
 	}
+}
+
+bool ATA::SharedReadSectors(u64 lba, u32 count, u8* buffer)
+{
+	if ((!hddImage && !chdHddImage && !vhdHddImage) || lba + count > hddImageSize / 512)
+		return false;
+
+	std::unique_lock ioWaitHandle(ioMutex);
+	if (!writeQueue.IsQueueEmpty() && !ioWrite)
+	{
+		ioWrite = true;
+		ioReady.notify_all();
+	}
+	// The IO thread needs ioMutex to start the next operation, so it stays idle while this is held.
+	ioThreadIdle_cv.wait(ioWaitHandle, [&] { return ioThreadIdle_bool && !ioRead && !ioWrite; });
+	if (ioFailed.load())
+		return false;
+
+	if (vhdHddImage)
+	{
+		Error error;
+		return vhdHddImage->ReadSectors(lba, count, buffer, &error);
+	}
+	if (chdHddImage)
+		return chdHddImage->ReadSectors(lba, count, buffer);
+	return FileSystem::FSeek64(hddImage, lba * 512, SEEK_SET) == 0 &&
+		   std::fread(buffer, 512, count, hddImage) == count;
+}
+
+bool ATA::SharedWriteSectors(u64 lba, u32 count, const u8* buffer)
+{
+	if ((!hddImage && !chdHddImage && !vhdHddImage) || lba + count > hddImageSize / 512)
+		return false;
+
+	WriteQueueEntry entry{0};
+	entry.data = new u8[count * 512];
+	std::memcpy(entry.data, buffer, count * 512);
+	entry.length = count * 512;
+	entry.sector = lba;
+	writeQueue.Enqueue(entry);
+	{
+		std::lock_guard ioSignallock(ioMutex);
+		ioWrite = true;
+	}
+	ioReady.notify_all();
+	return true;
 }
