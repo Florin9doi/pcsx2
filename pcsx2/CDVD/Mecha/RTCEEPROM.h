@@ -11,6 +11,8 @@
 
 namespace Mecha
 {
+	class StateStream;
+
 	// The RTC + EEPROM chip on the serial engine of the MechaCon (Dragon and the late SPC970 boards, which probe
 	// for it). A transfer is full duplex: the bytes the firmware sent are replaced with the chip's answer.
 	//
@@ -27,6 +29,8 @@ namespace Mecha
 		// running clock.
 		void Reset(u8 reg_f, u8 reg_e = 0);
 		void Transfer(std::vector<u8>& data);
+		// The RTC registers and the write enable, not the EEPROM.
+		void DoState(StateStream& s);
 
 		std::array<u8, EEPROM_SIZE> eeprom{};
 		bool eeprom_dirty = false;

@@ -13,6 +13,7 @@
 
 class QCheckBox;
 class QLineEdit;
+class QPushButton;
 
 // Edits the fields of a MechaCon EEPROM (NVM file) which identify the console: model name, i.LINK ID, console ID and,
 // depending on the model, the region parameters, the MAC address and the encrypted region code. The fields come from
@@ -30,6 +31,7 @@ public:
 
 private Q_SLOTS:
 	void onApply();
+	void onResetSettings();
 
 public:
 	struct FieldDesc; // an entry of the field table
@@ -49,6 +51,11 @@ private:
 	std::string m_path;
 	std::vector<u8> m_data;
 	bool m_loaded = false;
+
+	// System settings of the OSD (config block 1), cleared on Apply after the reset button.
+	u32 m_osd_config_offset = 0;
+	bool m_reset_settings = false;
+	QPushButton* m_reset_button = nullptr;
 
 	std::vector<Field> m_fields;
 

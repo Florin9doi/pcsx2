@@ -13,6 +13,7 @@
 #include "Elfheader.h"
 #include "EEMemoryTiming.h"
 #include "FireWire/FireWire.h"
+#include "CDVD/Mecha/MechaLLE.h"
 #include "GS.h"
 #include "GS/GS.h"
 #include "Host.h"
@@ -646,6 +647,17 @@ public:
 	bool IsRequired() const override { return false; }
 };
 
+class SavestateEntry_MechaCon final : public BaseSavestateEntry
+{
+public:
+	~SavestateEntry_MechaCon() override = default;
+
+	const char* GetFilename() const override { return "MechaCon.bin"; }
+	bool FreezeIn(zip_file_t* zf) const override { return SysState_ComponentFreezeInNew(zf, "MechaCon", &MechaLLE::DoState); }
+	bool FreezeOut(SaveStateBase& writer) const override { return SysState_ComponentFreezeOutNew(writer, "MechaCon", 128 * 1024, &MechaLLE::DoState); }
+	bool IsRequired() const override { return false; }
+};
+
 class SavestateEntry_PAD final : public BaseSavestateEntry
 {
 public:
@@ -720,6 +732,7 @@ static const std::unique_ptr<BaseSavestateEntry> SavestateEntries[] = {
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_SPU2),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_USB),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_FireWire),
+	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_MechaCon),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_PAD),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_GS),
 	std::unique_ptr<BaseSavestateEntry>(new SaveStateEntry_Achievements),

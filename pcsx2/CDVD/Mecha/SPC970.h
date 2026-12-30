@@ -17,6 +17,8 @@
 
 namespace Mecha
 {
+	class StateStream;
+
 	class SPC970Bus
 	{
 	public:
@@ -142,6 +144,8 @@ namespace Mecha
 		struct State;
 		void SaveState(State& s) const;
 		void LoadState(const State& s);
+		// Everything for a save state (the State above leaves out the interrupt request and the idle flags).
+		void DoState(StateStream& s);
 
 	private:
 		struct Operand;

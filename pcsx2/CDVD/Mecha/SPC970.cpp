@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "CDVD/Mecha/SPC970.h"
+#include "CDVD/Mecha/MechaBoard.h"
 
 #ifndef MECHA_STANDALONE
 #include "common/Console.h"
@@ -1795,4 +1796,25 @@ void SPC970::LoadState(const State& s)
 	m_other_sp = s.other_sp;
 	m_sleeping = s.sleeping != 0;
 	m_total_cycles = s.total_cycles;
+}
+
+void SPC970::DoState(StateStream& s)
+{
+	s.Marker(0x53504339); // "SPC9"
+	s.Do(m_r);
+	s.Do(m_banks);
+	s.Do(m_bank);
+	s.Do(m_other_sp);
+	s.Do(m_pc);
+	s.Do(m_psw);
+	s.Do(m_dp);
+	s.Do(m_ep);
+	s.Do(m_tp);
+	s.Do(m_utp);
+	s.Do(m_irq_vector);
+	s.Do(m_irq_level);
+	s.Do(m_sleeping);
+	s.Do(m_crashed);
+	s.Do(m_idle);
+	s.Do(m_total_cycles);
 }

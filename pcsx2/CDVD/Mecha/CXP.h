@@ -67,6 +67,8 @@ namespace Mecha
 		// Factory test UART (0x0190): bytes typed into its RX side.
 		void UARTReceive(const u8* data, size_t size);
 
+		void DoState(StateStream& s) override;
+
 		u32 GetPC() const { return m_cpu.GetPC(); }
 		bool HasCrashed() const override { return m_cpu.HasCrashed(); }
 		SPC970& GetCPU() { return m_cpu; }

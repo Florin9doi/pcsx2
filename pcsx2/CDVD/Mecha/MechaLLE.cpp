@@ -7,6 +7,7 @@
 #include "CDVD/Mecha/RTCEEPROM.h"
 
 #include "CDVD/CDVD.h"
+#include "StateWrapper.h"
 #include "Common.h"
 #include "Config.h"
 #include "R3000A.h"
@@ -28,6 +29,16 @@ namespace
 	std::unique_ptr<Mecha::Board> s_board;
 	u32 s_version = 0;
 	u32 s_last_iop_cycle = 0;
+	u8* s_nvram = nullptr;
+	u64 s_firmware_hash = 0; // FNV-1a of the firmware, a state only loads on the same one
+
+	u64 HashFirmware(const std::vector<u8>& data)
+	{
+		u64 h = 0xCBF29CE484222325ull;
+		for (u8 b : data)
+			h = (h ^ b) * 0x100000001B3ull;
+		return h;
+	}
 
 	// Time the MechaCon may run for one S-command before it counts as hung (1/10 s).
 	u32 SCommandTimeout() { return s_board->GetClock() / 10; }
@@ -223,6 +234,8 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 
 	s_board = std::move(board);
 	s_last_iop_cycle = psxRegs.cycle;
+	s_nvram = nvram;
+	s_firmware_hash = HashFirmware(*data);
 
 	u8 result[16];
 	const u8 sub = 0;
@@ -242,6 +255,8 @@ void MechaLLE::Close()
 {
 	s_board.reset();
 	s_version = 0;
+	s_nvram = nullptr;
+	s_firmware_hash = 0;
 }
 
 bool MechaLLE::ReadRegionCode(const u8* nvram, const u16* eks, u32* flags)
@@ -330,4 +345,75 @@ bool MechaLLE::SyncEEPROM(u8* nvram)
 	s_board->GetEEPROM(nvram);
 	s_board->ClearEEPROMDirty();
 	return true;
+}
+
+bool MechaLLE::DoState(StateWrapper& sw)
+{
+	// Layout: marker, firmware hash (0: high level emulation), version, IOP cycle of the last catch up, board data.
+	if (sw.IsReading())
+	{
+		if (!sw.DoMarker("MechaCon"))
+		{
+			// A state without it (older, or made without the file): the MechaCon keeps running.
+			if (s_board)
+				Console.Warning("MechaCon: the state has no MechaCon data, it keeps running as it is.");
+			return true;
+		}
+		u64 hash = 0;
+		u32 version = 0, last_cycle = 0;
+		std::vector<u8> data;
+		sw.Do(&hash);
+		sw.Do(&version);
+		sw.Do(&last_cycle);
+		sw.Do(&data);
+		if (sw.HasError())
+			return false;
+
+		if (hash == 0 && !s_board)
+			return true;
+		if (hash != s_firmware_hash || !s_board)
+		{
+			Console.Warning("MechaCon: the state was made with %s, the MechaCon keeps running as it is.",
+				hash ? "another MechaCon firmware" : "the high level emulation of the MechaCon");
+			if (s_board)
+				s_last_iop_cycle = psxRegs.cycle;
+			return true;
+		}
+
+		Mecha::StateStream s(data.data(), data.size());
+		s_board->DoState(s);
+		if (s.HasError())
+		{
+			Console.Error("MechaCon: the MechaCon data in the state is invalid, restarting the firmware.");
+			s_board->Start();
+			s_last_iop_cycle = psxRegs.cycle;
+		}
+		else
+		{
+			s_version = version;
+			s_last_iop_cycle = last_cycle;
+		}
+		if (s_nvram)
+			s_board->SetEEPROM(s_nvram);
+		return true;
+	}
+
+	if (!sw.DoMarker("MechaCon"))
+		return false;
+	u64 hash = s_board ? s_firmware_hash : 0;
+	u32 version = s_version, last_cycle = s_last_iop_cycle;
+	std::vector<u8> data;
+	if (s_board)
+	{
+		// The firmware's EEPROM writes are already in the NVM file, the state doesn't need them.
+		if (s_nvram)
+			SyncEEPROM(s_nvram);
+		Mecha::StateStream s(&data);
+		s_board->DoState(s);
+	}
+	sw.Do(&hash);
+	sw.Do(&version);
+	sw.Do(&last_cycle);
+	sw.Do(&data);
+	return !sw.HasError();
 }

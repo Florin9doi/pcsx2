@@ -145,6 +145,8 @@ EEPROMEditorDialog::EEPROMEditorDialog(QWidget* parent, std::string path, Eeprom
 	}
 	m_data = std::move(*data);
 	m_loaded = true;
+	// Like nvmlayouts in CDVD_internal.h: config1 of the BIOS 1.70+ layout (Dragon) or of the older one (SPC970).
+	m_osd_config_offset = (layout == EepromLayout::Dragon) ? 0x2B0 : 0x300;
 
 	QVBoxLayout* main_layout = new QVBoxLayout(this);
 	QLabel* header = new QLabel(this);
@@ -224,6 +226,10 @@ EEPROMEditorDialog::EEPROMEditorDialog(QWidget* parent, std::string path, Eeprom
 
 	QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Cancel, this);
 	connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, &EEPROMEditorDialog::onApply);
+	m_reset_button = buttons->addButton(tr("Reset Settings..."), QDialogButtonBox::ResetRole);
+	m_reset_button->setToolTip(tr("Clears the system settings of the browser (language, time zone, screen), so the BIOS shows its "
+								  "initial setup at the next start. The IDs, the model name and the region stay."));
+	connect(m_reset_button, &QPushButton::clicked, this, &EEPROMEditorDialog::onResetSettings);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	main_layout->addWidget(buttons);
 
@@ -315,9 +321,31 @@ void EEPROMEditorDialog::updateChecksum(const FieldDesc& f)
 	}
 }
 
+void EEPROMEditorDialog::onResetSettings()
+{
+	if (QMessageBox::question(this, windowTitle(),
+			tr("Reset the system settings when you click Apply?\n\nThe language, time zone, date format and screen "
+			   "settings are cleared and the BIOS starts with its initial setup. The IDs, the model name and the region "
+			   "stay. Shut the emulated console down first, it would write its settings back.")) != QMessageBox::Yes)
+	{
+		return;
+	}
+	m_reset_settings = true;
+	m_reset_button->setEnabled(false);
+	m_reset_button->setText(tr("Reset on Apply"));
+}
+
 void EEPROMEditorDialog::onApply()
 {
 	bool changed = false;
+
+	if (m_reset_settings)
+	{
+		// Both blocks of config 1. Block 1 byte 2 bit 7 is the "initialized" flag of the OSD, zeros are a valid
+		// block (the last byte is the sum of the others). Tested with BIOS 1.60 on MechaCon 3.06.
+		std::fill_n(m_data.begin() + m_osd_config_offset, 32, 0);
+		changed = true;
+	}
 	for (const Field& f : m_fields)
 	{
 		if (f.edit->text() == f.original)

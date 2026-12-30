@@ -5,6 +5,8 @@
 
 #include "common/Pcsx2Types.h"
 
+class StateWrapper;
+
 // Runs the S-commands of the CDVD on a dump of the MechaCon firmware (SPC970 1.xx-3.xx or Dragon 5.xx/6.xx) when
 // one is set in [Security] MechaconFirmwareFile. The drive (N-commands, sectors, tray) and the S-commands which
 // depend on it stay in the high level code of CDVD.cpp.
@@ -34,4 +36,8 @@ namespace MechaLLE
 
 	// Copies the EEPROM into `nvram` if the firmware wrote to it since the last call. Returns true if it did.
 	bool SyncEEPROM(u8* nvram);
+
+	// Save state of the MechaCon (MechaCon.bin in the state). The firmware has to be the same as when it was saved,
+	// else the MechaCon keeps running as it is. The EEPROM isn't in the state, it stays what the NVM file holds.
+	bool DoState(StateWrapper& sw);
 } // namespace MechaLLE

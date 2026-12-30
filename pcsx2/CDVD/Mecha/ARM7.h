@@ -10,6 +10,8 @@
 
 namespace Mecha
 {
+	class StateStream;
+
 	class ARMBus
 	{
 	public:
@@ -97,6 +99,7 @@ namespace Mecha
 		};
 		void GetState(State& s) const;
 		void SetState(const State& s);
+		void DoState(StateStream& s);
 
 	private:
 		enum Bank

@@ -803,14 +803,44 @@ bool Dragon::RunUntilSCommandDone(u32 max_cycles)
 // Save states
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::vector<u8> Dragon::SaveState() const
+void Dragon::DoState(StateStream& s)
 {
-	return {};
-}
-
-bool Dragon::LoadState(const std::vector<u8>& data)
-{
-	return false;
+	s.Marker(0x44524147); // "DRAG"
+	m_cpu.DoState(s);
+	s.Do(m_ram);
+	s.Do(m_io);
+	s.Do(m_patch);
+	s.Do(m_patch_unlocked);
+	s.Do(m_patch_key_low);
+	s.Do(m_intc_pending);
+	s.Do(m_intc_enable);
+	s.Do(m_intc_priority);
+	s.Do(m_intc_threshold);
+	s.Do(m_intc_in_service);
+	s.Do(m_intc_level);
+	s.Do(m_irq_status);
+	s.Do(m_timer);
+	s.Do(m_scmd);
+	s.Do(m_scmd_busy);
+	s.Do(m_sparam);
+	s.Do(m_sresult);
+	s.Do(m_host_irq_e4);
+	s.Do(m_host_irq_mask_e4);
+	s.Do(m_gpio_in);
+	s.Do(m_sio_buf);
+	s.Do(m_sio_count);
+	s.Do(m_sio_control);
+	s.Do(m_sio_busy);
+	m_chip.DoState(s);
+	s.Do(m_adc_input);
+	s.Do(m_des_regs);
+	s.Do(m_adc_regs);
+	s.Do(m_uart_rx);
+	s.Do(m_uart_line);
+	s.Do(m_keystore_index);
+	s.Do(m_cycles);
+	s.Do(m_crashed);
+	s.Marker(0x444E4544); // "DEND"
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

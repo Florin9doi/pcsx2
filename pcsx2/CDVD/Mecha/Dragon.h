@@ -115,10 +115,7 @@ namespace Mecha
 		void Write16(u32 addr, u16 value) override;
 		void Write32(u32 addr, u32 value) override;
 
-		// Save states.
-		struct SaveData;
-		std::vector<u8> SaveState() const;
-		bool LoadState(const std::vector<u8>& data);
+		void DoState(StateStream& s) override;
 
 	private:
 		template <typename T>

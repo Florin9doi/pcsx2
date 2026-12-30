@@ -639,3 +639,27 @@ void CXP::UARTReceive(const u8* data, size_t size)
 	if (!m_uart_rx.empty())
 		SetFlag(UART_RX_VECTOR, true);
 }
+
+void CXP::DoState(StateStream& s)
+{
+	s.Marker(0x43585030); // "CXP0"
+	m_cpu.DoState(s);
+	s.Do(m_ram);
+	s.Do(m_sfr);
+	s.Do(m_dsp);
+	s.Do(m_timer_frac);
+	s.Do(m_tick_count);
+	s.Do(m_timer_a);
+	s.Do(m_timer_b);
+	m_chip.DoState(s);
+	s.Do(m_sio_busy);
+	s.Do(m_old_write_enabled);
+	s.Do(m_uart_rx);
+	s.Do(m_uart_line);
+	s.Do(m_s_params);
+	s.Do(m_s_result);
+	s.Do(m_s_cmd);
+	s.Do(m_s_busy);
+	s.Do(m_cycles);
+	s.Marker(0x43454E44); // "CEND"
+}

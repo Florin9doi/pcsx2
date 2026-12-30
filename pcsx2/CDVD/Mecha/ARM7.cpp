@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "ARM7.h"
+#include "MechaBoard.h"
 
 #include <bit>
 #include <cstring>
@@ -1190,4 +1191,21 @@ void ARM7::SetState(const State& s)
 	m_irq_line = s.irq_line;
 	m_fiq_line = s.fiq_line;
 	m_idle = false;
+}
+
+void ARM7::DoState(StateStream& s)
+{
+	s.Marker(0x41524D37); // "ARM7"
+	s.Do(m_r);
+	s.Do(m_cpsr);
+	s.Do(m_spsr);
+	s.Do(m_bank_r13);
+	s.Do(m_bank_r14);
+	s.Do(m_fiq_r8_12);
+	s.Do(m_usr_r8_12);
+	s.Do(m_irq_line);
+	s.Do(m_fiq_line);
+	s.Do(m_idle);
+	s.Do(m_cycles);
+	s.Do(m_total_cycles);
 }

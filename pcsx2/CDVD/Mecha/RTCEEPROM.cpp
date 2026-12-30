@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "CDVD/Mecha/RTCEEPROM.h"
+#include "CDVD/Mecha/MechaBoard.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -182,4 +183,12 @@ void RTCEEPROM::Transfer(std::vector<u8>& data)
 			Log("unknown RTC command %02X", cmd);
 			break;
 	}
+}
+
+void RTCEEPROM::DoState(StateStream& s)
+{
+	s.Marker(0x52544345); // "RTCE"
+	s.Do(m_rtc_regs);
+	s.Do(m_rtc_offset);
+	s.Do(m_write_enabled);
 }
