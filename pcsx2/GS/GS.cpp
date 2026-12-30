@@ -650,7 +650,7 @@ void GSvsync(u32 field, bool registers_written)
 		g_gs_renderer->PCRTCDisplays.SetRects(0, g_gs_renderer->m_regs->DISP[0].DISPLAY, g_gs_renderer->m_regs->DISP[0].DISPFB);
 		g_gs_renderer->PCRTCDisplays.SetRects(1, g_gs_renderer->m_regs->DISP[1].DISPLAY, g_gs_renderer->m_regs->DISP[1].DISPFB);
 		g_gs_renderer->PCRTCDisplays.CheckSameSource();
-		g_gs_renderer->PCRTCDisplays.CalculateDisplayOffset(g_gs_renderer->m_scanmask_used);
+		g_gs_renderer->PCRTCDisplays.CalculateDisplayOffset(*g_gs_renderer->m_regs, g_gs_renderer->m_scanmask_used);
 		g_gs_renderer->PCRTCDisplays.CalculateFramebufferOffset(g_gs_renderer->m_scanmask_used, g_gs_renderer->m_regs->DISP[0].DISPFB, g_gs_renderer->m_regs->DISP[1].DISPFB);
 	}
 

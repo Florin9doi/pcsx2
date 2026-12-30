@@ -408,7 +408,6 @@ public:
 			int DBY;
 			int DBX;
 			GSRegDISPFB prevFramebufferReg;
-			GSVector2i prevDisplayOffset;
 			GSVector2i displayOffset;
 			GSVector4i displayRect;
 			GSVector2i magnification;
@@ -426,10 +425,14 @@ public:
 		bool toggling_field = false;
 		PCRTCDisplay PCRTCDisplays[2] = {};
 
-		bool IsAnalogue();
+		// The part of the video signal which is shown, in the units of the DISPLAY registers.
+		GSVector4i screen_frame = GSVector4i::cxpr(0, 0, 2560, 448);
+		// Size of an output pixel in these units.
+		GSVector2i pixel_size = GSVector2i(4, 1);
+		// The lines of the frame are doubled, see SetRects.
+		bool double_lines = false;
 
-		// Calculates which display is closest to matching zero offsets in either direction.
-		GSVector2i NearestToZeroOffset();
+		bool IsAnalogue();
 
 		void SetVideoMode(GSVideoMode videoModeIn);
 
@@ -461,9 +464,9 @@ public:
 		// Used in software mode to align the buffer when reading. Offset is accounted for (block aligned) by GetOutput.
 		void RemoveFramebufferOffset(int display);
 
-		// If the two displays are offset from each other, move them to the correct offsets.
-		// If using screen offsets, calculate the positions here.
-		void CalculateDisplayOffset(bool scanmask);
+		// Calculates which part of the signal is shown, and the position of the displays in it.
+		// Has to be called after SetRects.
+		void CalculateDisplayOffset(const GSPrivRegSet& regs, bool scanmask);
 	} PCRTCDisplays;
 
 public:

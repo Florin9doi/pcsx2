@@ -42,6 +42,17 @@ public:
 
 	static GSRendererType GetPreferredRenderer();
 
+	/// Returns the horizontal size of a pixel in the units of the DISPLAY registers (video clocks), 0 if no video mode is set.
+	static int GetClocksPerPixel(const GSPrivRegSet& regs);
+
+	/// Returns the area between the porches, which the video signal can show, in the units and with the origin of the DISPLAY registers.
+	/// Empty if the sync registers aren't set up.
+	static GSVector4i GetActiveArea(const GSPrivRegSet& regs);
+
+	/// Returns the part of the video signal which is shown on the screen, same units as above.
+	/// picture is the area covered by the visible display circuits, it can be empty.
+	static GSVector4i GetScreenFrame(const GSPrivRegSet& regs, const GSVector4i& picture, bool screen_offsets, bool overscan);
+
 	static constexpr GS_PRIM_CLASS GetPrimClass(u32 prim)
 	{
 		switch (prim)

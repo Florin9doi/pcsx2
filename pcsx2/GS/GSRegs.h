@@ -466,14 +466,19 @@ REG64_(GSReg, SRFSH)
 	// TODO
 REG_END
 
-REG64_(GSReg, SYNCH1)
-	u32 _DUMMY;
-	// TODO
+REG64_(GSReg, SYNCH1) // In video clocks (VCK)
+	u32 HFP   : 11; // Horizontal Front Porch
+	u32 HBP   : 11; // Horizontal Back Porch
+	u32 HSEQ  : 10; // Equalizing pulse
+	u32 HSVS  : 11; // Sync pulse during the vertical sync
+	u32 HS    : 21; // Horizontal Sync
 REG_END
 
-REG64_(GSReg, SYNCH2)
-	u32 _DUMMY;
-	// TODO
+REG64_(GSReg, SYNCH2) // In video clocks (VCK), HF + HB is the active part of a line
+	u32 HF    : 11; // End of the back porch to the middle of the line
+	u32 HB    : 11; // Middle of the line to the front porch
+	u32 _PAD1 : 10;
+	u32 _PAD2 : 32;
 REG_END
 
 REG64_(GSReg, SYNCV)

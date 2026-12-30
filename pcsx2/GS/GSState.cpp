@@ -802,6 +802,7 @@ void GSState::ResetPCRTC()
 	PCRTCDisplays.EnableDisplays(m_regs->PMODE, m_regs->SMODE2, isReallyInterlaced());
 	PCRTCDisplays.SetRects(0, m_regs->DISP[0].DISPLAY, m_regs->DISP[0].DISPFB);
 	PCRTCDisplays.SetRects(1, m_regs->DISP[1].DISPLAY, m_regs->DISP[1].DISPFB);
+	PCRTCDisplays.CalculateDisplayOffset(*m_regs, m_scanmask_used);
 }
 
 void GSState::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
@@ -7052,74 +7053,10 @@ bool GSState::GSTransferBuffer::Update(int tw, int th, int bpp, int& len)
 	return len > 0;
 }
 
-// The horizontal offset values (under z) for PAL and NTSC have been tweaked
-// they should be apparently 632 and 652 respectively, but that causes a thick black line on the left
-// these values leave a small black line on the right in a bunch of games, but it's not so bad.
-// The only conclusion I can come to is there is horizontal overscan expected so there would normally
-// be black borders either side anyway, or both sides slightly covered.
-static inline constexpr GSVector4i VideoModeOffsets[6] = {
-	GSVector4i::cxpr(640, 224, 642, 25),
-	GSVector4i::cxpr(640, 256, 676, 36),
-	GSVector4i::cxpr(640, 480, 276, 34),
-	GSVector4i::cxpr(720, 480, 232, 35),
-	GSVector4i::cxpr(1280, 720, 302, 24),
-	GSVector4i::cxpr(1920, 540, 238, 40)
-};
-
-static inline constexpr GSVector4i VideoModeOffsetsOverscan[6] = {
-	GSVector4i::cxpr(711, 240, 498, 17),
-	GSVector4i::cxpr(711, 288, 532, 21),
-	GSVector4i::cxpr(640, 480, 276, 34),
-	GSVector4i::cxpr(720, 480, 232, 35),
-	GSVector4i::cxpr(1280, 720, 302, 24),
-	GSVector4i::cxpr(1920, 540, 238, 40)
-};
-
-static inline constexpr GSVector4i VideoModeDividers[6] = {
-	GSVector4i::cxpr(3, 0, 2559, 239),
-	GSVector4i::cxpr(3, 0, 2559, 287),
-	GSVector4i::cxpr(1, 0, 1279, 479),
-	GSVector4i::cxpr(1, 0, 1439, 479),
-	GSVector4i::cxpr(0, 0, 1279, 719),
-	GSVector4i::cxpr(0, 0, 1919, 1079)
-};
-
 bool GSState::GSPCRTCRegs::IsAnalogue()
 {
 	const GSVideoMode video = static_cast<GSVideoMode>(videomode + 1);
 	return video == GSVideoMode::NTSC || video == GSVideoMode::PAL || video == GSVideoMode::HDTV_1080I;
-}
-
-// Calculates which display is closest to matching zero offsets in either direction.
-GSVector2i GSState::GSPCRTCRegs::NearestToZeroOffset()
-{
-	GSVector2i returnValue = { 1, 1 };
-
-	if (!PCRTCDisplays[0].enabled && !PCRTCDisplays[1].enabled)
-		return returnValue;
-
-	for (int i = 0; i < 2; i++)
-	{
-		if (!PCRTCDisplays[i].enabled)
-		{
-			returnValue.x = 1 - i;
-			returnValue.y = 1 - i;
-			return returnValue;
-		}
-	}
-
-	if (abs(PCRTCDisplays[0].displayOffset.x - VideoModeOffsets[videomode].z) <
-		abs(PCRTCDisplays[1].displayOffset.x - VideoModeOffsets[videomode].z))
-		returnValue.x = 0;
-
-	// When interlaced, the vertical base offset is doubled
-	const int verticalOffset = VideoModeOffsets[videomode].w * (1 << interlaced);
-
-	if (abs(PCRTCDisplays[0].displayOffset.y - verticalOffset) <
-		abs(PCRTCDisplays[1].displayOffset.y - verticalOffset))
-		returnValue.y = 0;
-
-	return returnValue;
 }
 
 void GSState::GSPCRTCRegs::SetVideoMode(GSVideoMode videoModeIn)
@@ -7165,42 +7102,7 @@ bool GSState::GSPCRTCRegs::FrameRectMatch()
 
 GSVector2i GSState::GSPCRTCRegs::GetResolution()
 {
-	GSVector2i resolution;
-
-	const GSVector4i offsets = !GSConfig.PCRTCOverscan ? VideoModeOffsets[videomode] : VideoModeOffsetsOverscan[videomode];
-	const bool is_full_height = interlaced || (toggling_field && GSConfig.InterlaceMode != GSInterlaceMode::Off) || GSConfig.InterlaceMode == GSInterlaceMode::Off;
-
-	if (!GSConfig.PCRTCOffsets)
-	{
-		if (!PCRTCDisplays[0].enabled && !PCRTCDisplays[1].enabled)
-		{
-			const int shift = is_full_height ? 1 : 0;
-			resolution = {offsets.x, offsets.y << shift};
-		}
-		else if (PCRTCDisplays[0].enabled && PCRTCDisplays[1].enabled)
-		{
-			const GSVector4i combined_size = PCRTCDisplays[0].displayRect.runion(PCRTCDisplays[1].displayRect);
-			resolution = { combined_size.width(), combined_size.height() };
-		}
-		else if (PCRTCDisplays[0].enabled)
-		{
-			resolution = { PCRTCDisplays[0].displayRect.width(), PCRTCDisplays[0].displayRect.height() };
-		}
-		else
-		{
-			resolution = { PCRTCDisplays[1].displayRect.width(), PCRTCDisplays[1].displayRect.height() };
-		}
-	}
-	else
-	{
-		const int shift = is_full_height ? 1 : 0;
-		resolution = { offsets.x, offsets.y << shift };
-	}
-
-	resolution.x = std::min(resolution.x, offsets.x);
-	resolution.y = std::min(resolution.y, is_full_height ? offsets.y << 1 : offsets.y);
-
-	return resolution;
+	return GSVector2i(screen_frame.width() / pixel_size.x, (screen_frame.height() / pixel_size.y) << (double_lines ? 1 : 0));
 }
 
 GSVector4i GSState::GSPCRTCRegs::GetFramebufferRect(int display)
@@ -7227,11 +7129,11 @@ int GSState::GSPCRTCRegs::GetFramebufferBitDepth()
 
 GSVector2i GSState::GSPCRTCRegs::GetFramebufferSize(int display)
 {
-	int max_height = !GSConfig.PCRTCOverscan ? VideoModeOffsets[videomode].y : VideoModeOffsetsOverscan[videomode].y;
+	int max_height = screen_frame.height();
 
-	if (!(FFMD && interlaced))
+	if (FFMD && interlaced)
 	{
-		max_height *= 2;
+		max_height = (max_height + 1) / 2;
 	}
 
 	if (display == -1)
@@ -7321,6 +7223,7 @@ void GSState::GSPCRTCRegs::SetRects(int display, GSRegDISPLAY displayReg, GSRegD
 	if (PCRTCDisplays[display].FBW == 0 && displayReg.DW == 0 && displayReg.DH == 0 && displayReg.MAGH == 0)
 	{
 		PCRTCDisplays[display].enabled = false;
+		PCRTCDisplays[display].displayRect = GSVector4i::zero();
 		return;
 	}
 	PCRTCDisplays[display].magnification = GSVector2i(displayReg.MAGH + 1, displayReg.MAGV + 1);
@@ -7329,20 +7232,6 @@ void GSState::GSPCRTCRegs::SetRects(int display, GSRegDISPLAY displayReg, GSRegD
 
 	const int renderWidth = DW / PCRTCDisplays[display].magnification.x;
 	const int renderHeight = DH / PCRTCDisplays[display].magnification.y;
-
-	u32 finalDisplayWidth = renderWidth;
-	u32 finalDisplayHeight = renderHeight;
-	// When using screen offsets the screen gets squashed/resized in to the actual screen size.
-	if (GSConfig.PCRTCOffsets)
-	{
-		finalDisplayWidth = DW / (VideoModeDividers[videomode].x + 1);
-		finalDisplayHeight = DH / (VideoModeDividers[videomode].y + 1);
-	}
-	else
-	{
-		finalDisplayWidth = std::min(finalDisplayWidth ,DW / (VideoModeDividers[videomode].x + 1));
-		finalDisplayHeight = std::min(finalDisplayHeight, DH / (VideoModeDividers[videomode].y + 1));
-	}
 
 	// Framebuffer size and offsets.
 	PCRTCDisplays[display].prevFramebufferOffsets = PCRTCDisplays[display].framebufferOffsets;
@@ -7357,19 +7246,8 @@ void GSState::GSPCRTCRegs::SetRects(int display, GSRegDISPLAY displayReg, GSRegD
 	PCRTCDisplays[display].framebufferOffsets.x = framebufferReg.DBX;
 	PCRTCDisplays[display].framebufferOffsets.y = framebufferReg.DBY;
 
-	const bool is_interlaced_resolution = interlaced || (toggling_field && GSConfig.InterlaceMode != GSInterlaceMode::Off);
-
-	// If the interlace flag isn't set, but it's still interlacing, the height is likely reported wrong.
-	// Q-Ball Billiards.
-	if (is_interlaced_resolution && !interlaced)
-		finalDisplayHeight *= 2;
-
-	// Display size and offsets.
-	PCRTCDisplays[display].displayRect.x = 0;
-	PCRTCDisplays[display].displayRect.y = 0;
-	PCRTCDisplays[display].displayRect.z = finalDisplayWidth;
-	PCRTCDisplays[display].displayRect.w = finalDisplayHeight;
-	PCRTCDisplays[display].prevDisplayOffset = PCRTCDisplays[display].displayOffset;
+	// Position and size on the screen, still in the units of the register. CalculateDisplayOffset converts them.
+	PCRTCDisplays[display].displayRect = GSVector4i(0, 0, DW, DH);
 	PCRTCDisplays[display].displayOffset.x = displayReg.DX;
 	PCRTCDisplays[display].displayOffset.y = displayReg.DY;
 }
@@ -7517,136 +7395,70 @@ void GSState::GSPCRTCRegs::RemoveFramebufferOffset(int display)
 	}
 }
 
-// If the two displays are offset from each other, move them to the correct offsets.
-// If using screen offsets, calculate the positions here.
-void GSState::GSPCRTCRegs::CalculateDisplayOffset(bool scanmask)
+// Calculates which part of the signal is shown, and the position of the displays in it.
+void GSState::GSPCRTCRegs::CalculateDisplayOffset(const GSPrivRegSet& regs, bool scanmask)
 {
-	const bool both_enabled = PCRTCDisplays[0].enabled && PCRTCDisplays[1].enabled;
-	// Offsets are generally ignored, the "hacky" way of doing the displays, but direct to framebuffers.
-	if (!GSConfig.PCRTCOffsets)
+	const int clocks_per_pixel = GSUtil::GetClocksPerPixel(regs);
+
+	// Games blur the picture by showing it twice with a small offset.
+	if (PCRTCDisplays[0].enabled && PCRTCDisplays[1].enabled && GSConfig.PCRTCAntiBlur && !scanmask)
 	{
-		const GSVector4i offsets = !GSConfig.PCRTCOverscan ? VideoModeOffsets[videomode] : VideoModeOffsetsOverscan[videomode];
-		int int_off[2] = { 0, 0 };
-		GSVector2i zeroDisplay = NearestToZeroOffset();
-		GSVector2i baseOffset = PCRTCDisplays[zeroDisplay.y].displayOffset;
+		GSVector2i& offset0 = PCRTCDisplays[0].displayOffset;
+		GSVector2i& offset1 = PCRTCDisplays[1].displayOffset;
 
-		if (both_enabled)
-		{
-			int blurOffset = abs(PCRTCDisplays[1].displayOffset.y - PCRTCDisplays[0].displayOffset.y);
-			if (GSConfig.PCRTCAntiBlur && !scanmask && blurOffset < 4)
-			{
-				if (PCRTCDisplays[1].displayOffset.y > PCRTCDisplays[0].displayOffset.y)
-					PCRTCDisplays[1].displayOffset.y -= blurOffset;
-				else
-					PCRTCDisplays[0].displayOffset.y -= blurOffset;
-			}
-		}
-
-		// If there's a single pixel offset, account for it else it can throw interlacing out.
-		for (int i = 0; i < 2; i++)
-		{
-			if (!PCRTCDisplays[i].enabled)
-				continue;
-
-			// Should this be MAGV/H in the DISPLAY register rather than the "default" magnification?
-			const int offset = (PCRTCDisplays[i].displayOffset.y - (offsets.w * (interlaced + 1))) / (VideoModeDividers[videomode].y + 1);
-
-			if (offset > 4)
-				continue;
-
-			int_off[i] = offset & 1;
-			if (offset < 0)
-				int_off[i] = -int_off[i];
-
-			PCRTCDisplays[i].displayRect.y += int_off[i];
-			PCRTCDisplays[i].displayRect.w += int_off[i];
-		}
-
-		// Handle difference in offset between the two displays, used in games like DmC and Time Crisis 2 (for split screen).
-		// Offset is not screen based, but relative to each other.
-		if (both_enabled)
-		{
-			GSVector2i offset = {
-				(PCRTCDisplays[1 - zeroDisplay.x].displayOffset.x - PCRTCDisplays[zeroDisplay.x].displayOffset.x) / (VideoModeDividers[videomode].x + 1),
-				(PCRTCDisplays[1 - zeroDisplay.y].displayOffset.y - PCRTCDisplays[zeroDisplay.y].displayOffset.y) / (VideoModeDividers[videomode].y + 1)
-			};
-
-			if (offset.x >= 4 || !GSConfig.PCRTCAntiBlur || scanmask)
-			{
-				PCRTCDisplays[1 - zeroDisplay.x].displayRect.x += offset.x;
-				PCRTCDisplays[1 - zeroDisplay.x].displayRect.z += offset.x;
-			}
-			if (offset.y >= 4 || !GSConfig.PCRTCAntiBlur || scanmask)
-			{
-				PCRTCDisplays[1 - zeroDisplay.y].displayRect.y += offset.y - int_off[1 - zeroDisplay.y];
-				PCRTCDisplays[1 - zeroDisplay.y].displayRect.w += offset.y - int_off[1 - zeroDisplay.y];
-			}
-
-			baseOffset = PCRTCDisplays[zeroDisplay.y].displayOffset;
-		}
-
-		// Handle any large vertical offset from the zero position on the screen.
-		// Example: Hokuto no Ken, does a rougly -14 offset to bring the screen up.
-		// Ignore the lowest bit, we've already accounted for this
-		int vOffset = ((static_cast<int>(baseOffset.y) - (offsets.w * (interlaced + 1))) / (VideoModeDividers[videomode].y + 1));
-
-		if(vOffset <= 4 && vOffset != 0)
-		{
-			PCRTCDisplays[0].displayRect.y += vOffset - int_off[0];
-			PCRTCDisplays[0].displayRect.w += vOffset - int_off[0];
-			PCRTCDisplays[1].displayRect.y += vOffset - int_off[1];
-			PCRTCDisplays[1].displayRect.w += vOffset - int_off[1];
-		}
+		if (abs(offset1.x - offset0.x) < 4 * std::max(clocks_per_pixel, 1))
+			offset0.x = offset1.x = std::min(offset0.x, offset1.x);
+		if (abs(offset1.y - offset0.y) < 4)
+			offset0.y = offset1.y = std::min(offset0.y, offset1.y);
 	}
-	else // We're using screen offsets, so just calculate the entire offset.
+
+	// The second circuit can be replaced by the background color. The DVD player does this, both circuits are at different positions.
+	const bool second_hidden = PCRTCDisplays[0].enabled && regs.PMODE.SLBG && !regs.PMODE.AMOD && !regs.EXTWRITE.WRITE;
+
+	GSVector4i picture = GSVector4i::zero();
+	GSVector2i magnification(0, 0);
+	for (int i = 0; i < 2; i++)
 	{
-		const GSVector4i offsets = !GSConfig.PCRTCOverscan ? VideoModeOffsets[videomode] : VideoModeOffsetsOverscan[videomode];
-		GSVector2i zeroDisplay = NearestToZeroOffset();
+		const PCRTCDisplay& display = PCRTCDisplays[i];
 
-		if (both_enabled)
+		// Games leave circuits enabled which they don't use, with an empty area.
+		if (!display.enabled || (i == 1 && second_hidden) || display.displayRect.z <= 1 || display.displayRect.w <= 1)
+			continue;
+
+		const GSVector4i rect = display.displayRect + GSVector4i(display.displayOffset.x, display.displayOffset.y).xyxy();
+		const bool first = picture.rempty();
+		picture = first ? rect : picture.runion(rect);
+		magnification.x = first ? display.magnification.x : std::min(magnification.x, display.magnification.x);
+		magnification.y = first ? display.magnification.y : std::min(magnification.y, display.magnification.y);
+	}
+
+	screen_frame = GSUtil::GetScreenFrame(regs, picture, GSConfig.PCRTCOffsets, GSConfig.PCRTCOverscan);
+
+	// Show the pixels of the framebuffer if they are larger than the ones of the video mode. With screen offsets the picture is
+	// resized to the pixels of the video mode, so that it can move by less than a pixel of the framebuffer.
+	pixel_size = GSVector2i(std::max(clocks_per_pixel, 1), 1);
+	if (!GSConfig.PCRTCOffsets || clocks_per_pixel == 0)
+	{
+		pixel_size.x = std::max(pixel_size.x, magnification.x);
+		pixel_size.y = std::max(pixel_size.y, magnification.y);
+	}
+
+	// If the interlace flag isn't set, but it's still interlacing, the height is likely reported wrong.
+	// Q-Ball Billiards.
+	double_lines = !interlaced && toggling_field && GSConfig.InterlaceMode != GSInterlaceMode::Off;
+
+	for (PCRTCDisplay& display : PCRTCDisplays)
+	{
+		if (!display.enabled)
 		{
-			int blurOffset = abs(PCRTCDisplays[1].displayOffset.y - PCRTCDisplays[0].displayOffset.y);
-			if (GSConfig.PCRTCAntiBlur && !scanmask && blurOffset < 4)
-			{
-				if (PCRTCDisplays[1].displayOffset.y > PCRTCDisplays[0].displayOffset.y)
-					PCRTCDisplays[1].displayOffset.y -= blurOffset;
-				else
-					PCRTCDisplays[0].displayOffset.y -= blurOffset;
-			}
+			display.displayRect = GSVector4i::zero();
+			continue;
 		}
 
-		for (int i = 0; i < 2; i++)
-		{
-			// Should this be MAGV/H in the DISPLAY register rather than the "default" magnification?
-			const GSVector2i offset = {
-				(static_cast<int>(PCRTCDisplays[i].displayOffset.x) - offsets.z) / (VideoModeDividers[videomode].x + 1),
-				(static_cast<int>(PCRTCDisplays[i].displayOffset.y) - (offsets.w * (interlaced + 1))) / (VideoModeDividers[videomode].y + 1)
-			};
-
-			PCRTCDisplays[i].displayRect.x += offset.x;
-			PCRTCDisplays[i].displayRect.z += offset.x;
-			PCRTCDisplays[i].displayRect.y += offset.y;
-			PCRTCDisplays[i].displayRect.w += offset.y;
-		}
-
-		if (both_enabled)
-		{
-			const GSVector2i offset = {
-				(PCRTCDisplays[1 - zeroDisplay.x].displayRect.x - PCRTCDisplays[zeroDisplay.x].displayRect.x),
-				(PCRTCDisplays[1 - zeroDisplay.y].displayRect.y - PCRTCDisplays[zeroDisplay.y].displayRect.y)
-			};
-
-			if (offset.x > 0 && offset.x < 4 && GSConfig.PCRTCAntiBlur)
-			{
-				PCRTCDisplays[1 - zeroDisplay.x].displayRect.x -= offset.x;
-				PCRTCDisplays[1 - zeroDisplay.x].displayRect.z -= offset.x;
-			}
-			if (offset.y > 0 && offset.y < 4 && GSConfig.PCRTCAntiBlur)
-			{
-				PCRTCDisplays[1 - zeroDisplay.y].displayRect.y -= offset.y;
-				PCRTCDisplays[1 - zeroDisplay.y].displayRect.w -= offset.y;
-			}
-		}
+		const int left = (display.displayOffset.x - screen_frame.x) / pixel_size.x;
+		const int top = ((display.displayOffset.y - screen_frame.y) / pixel_size.y) << (double_lines ? 1 : 0);
+		const int width = display.displayRect.z / pixel_size.x;
+		const int height = (display.displayRect.w / pixel_size.y) << (double_lines ? 1 : 0);
+		display.displayRect = GSVector4i(left, top, left + width, top + height);
 	}
 }
-

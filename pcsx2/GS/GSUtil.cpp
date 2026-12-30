@@ -7,6 +7,7 @@
 #include "MultiISA.h"
 #include "common/StringUtil.h"
 
+#include <algorithm>
 #include <array>
 
 #ifdef ENABLE_VULKAN
@@ -364,4 +365,108 @@ bool GSUtil::IsValidPSM(int psm)
 		default:
 			return false;
 	}
+}
+
+int GSUtil::GetClocksPerPixel(const GSPrivRegSet& regs)
+{
+	return regs.SMODE1.SPML;
+}
+
+GSVector4i GSUtil::GetActiveArea(const GSPrivRegSet& regs)
+{
+	// A line starts with the sync pulse, followed by the back porch, the active part (split in two at the middle of the line)
+	// and the front porch.
+	const int left = regs.SYNCH1.HS + regs.SYNCH1.HBP;
+	const int width = regs.SYNCH2.HF + regs.SYNCH2.HB;
+	int top = regs.SYNCV.VFPE + regs.SYNCV.VS + regs.SYNCV.VBPE + regs.SYNCV.VBP;
+	int height = regs.SYNCV.VDP;
+	if (width == 0 || height == 0)
+		return GSVector4i::zero();
+
+	if (regs.SMODE1.CMOD != 0)
+	{
+		// NTSC and PAL count in half lines. DY does the same when interlaced, otherwise it counts the lines of a field.
+		if (!regs.SMODE2.INT)
+		{
+			top /= 2;
+			height /= 2;
+		}
+	}
+	else
+	{
+		// DY is one line (of a field) lower here, going by the positions which are used for these modes.
+		top -= regs.SMODE2.INT ? 2 : 1;
+	}
+
+	return GSVector4i(left, top, left + width, top + height);
+}
+
+GSVector4i GSUtil::GetScreenFrame(const GSPrivRegSet& regs, const GSVector4i& picture, bool screen_offsets, bool overscan)
+{
+	const GSVector4i active = GetActiveArea(regs);
+	const bool interlaced = regs.SMODE2.INT;
+
+	// The position and size of a picture if the game doesn't ask for something else (sceGsSetDefDispEnv). It is not in the center of
+	// the active area. This is only the origin for "Screen Offsets", and the size as long as there is no picture.
+	GSVector4i standard = active;
+	if (regs.SMODE1.CMOD != 0)
+	{
+		const bool pal = (regs.SMODE1.CMOD == 3);
+		const int left = pal ? 656 : 636;
+		const int top = (pal ? 72 : 50) >> (interlaced ? 0 : 1);
+		standard = GSVector4i(left, top, left + 2560, top + ((pal ? 512 : 448) >> (interlaced ? 0 : 1)));
+	}
+
+	GSVector4i frame;
+	if (picture.rempty())
+	{
+		frame = standard;
+	}
+	else if (active.rempty())
+	{
+		frame = picture;
+	}
+	else if (screen_offsets)
+	{
+		// The frame stays in place and the picture moves. With overscan it is everything which the signal can show. Without, the
+		// borders around the standard position are hidden, unless the picture is too large for this position.
+		frame = active;
+		if (!overscan)
+		{
+			const int width = std::max(picture.width(), standard.width());
+			const int height = std::max(picture.height(), standard.height());
+			if (standard.x + width <= active.z)
+			{
+				frame.x = standard.x;
+				frame.z = standard.x + width;
+			}
+			if (standard.y + height <= active.w)
+			{
+				frame.y = standard.y;
+				frame.w = standard.y + height;
+			}
+		}
+	}
+	else
+	{
+		// The frame follows the picture. If it is larger than the active area, only the part in the active area is shown.
+		// With overscan it is only limited by the size of the whole signal, including the blanking.
+		const int max_width = overscan ? static_cast<int>(active.z + regs.SYNCH1.HFP) : active.width();
+		const int max_height = overscan ? active.w : active.height();
+		const int width = std::min(picture.width(), max_width);
+		const int height = std::min(picture.height(), max_height);
+		frame.x = std::clamp(active.x, picture.x, picture.z - width);
+		frame.y = std::clamp(active.y, picture.y, picture.w - height);
+		frame.z = frame.x + width;
+		frame.w = frame.y + height;
+	}
+
+	// An odd start would swap the two fields.
+	if (interlaced && (frame.y & 1))
+	{
+		frame.y--;
+		frame.w--;
+	}
+
+	return frame;
 }

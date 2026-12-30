@@ -11,6 +11,7 @@
 #include "GS.h"
 #include "GS/GS.h"
 #include "GS/GSRegs.h"
+#include "GS/GSUtil.h"
 #include "Host.h"
 #include "ImGui/ImGuiManager.h"
 #include "Input/InputManager.h"
@@ -251,55 +252,28 @@ std::optional<PadLightgun::BeamPosition> PadLightgun::GetBeamPosition() const
 	if (x < 0.0f || y < 0.0f)
 		return std::nullopt;
 
-	// The picture in the window starts at the offset of the display circuits and is cut at the size of a TV screen.
-	// This has to match GSPCRTCRegs in GSState.cpp.
-	const bool pal = (gsVideoMode == GS_VideoMode::PAL || gsVideoMode == GS_VideoMode::DVD_PAL);
-	const bool overscan = EmuConfig.GS.PCRTCOverscan;
-	const bool interlaced = reinterpret_cast<const GSRegSMODE2*>(PS2GS_BASE(GS_SMODE2))->INT;
-	const int fields = interlaced ? 2 : 1;
-	const int screen_x = (overscan ? 498 : 642) + (pal ? 34 : 0);
-	const int screen_y = (pal ? (overscan ? 21 : 36) : (overscan ? 17 : 25)) * fields;
-	const int screen_width = (overscan ? 711 : 640) * 4;
-	const int screen_height = (pal ? (overscan ? 288 : 256) : (overscan ? 240 : 224)) * fields;
-
-	int left = screen_x;
-	int top = screen_y;
-	int width = screen_width;
-	int height = screen_height;
-	if (!EmuConfig.GS.PCRTCOffsets)
+	// Find the part of the video signal which is shown in the window.
+	const GSPrivRegSet& regs = *reinterpret_cast<const GSPrivRegSet*>(PS2MEM_GS);
+	GSVector4i picture = GSVector4i::zero();
+	for (int i = 0; i < 2; i++)
 	{
-		const GSRegPMODE* const pmode = reinterpret_cast<const GSRegPMODE*>(PS2GS_BASE(GS_PMODE));
-		const GSRegDISPLAY* const displays[] = {
-			reinterpret_cast<const GSRegDISPLAY*>(PS2GS_BASE(GS_DISPLAY1)),
-			reinterpret_cast<const GSRegDISPLAY*>(PS2GS_BASE(GS_DISPLAY2)),
-		};
 		// Games leave circuits enabled which they don't use, with an empty area.
-		const bool enabled[] = {
-			pmode->EN1 && displays[0]->DW != 0 && displays[0]->DH != 0,
-			pmode->EN2 && displays[1]->DW != 0 && displays[1]->DH != 0,
-		};
-		if (!enabled[0] && !enabled[1])
-			return std::nullopt;
+		const GSRegDISPLAY display = regs.DISP[i].DISPLAY;
+		if (!(i == 0 ? regs.PMODE.EN1 : regs.PMODE.EN2) || display.DW == 0 || display.DH == 0)
+			continue;
 
-		int right = 0, bottom = 0;
-		left = top = INT_MAX;
-		for (int i = 0; i < 2; i++)
-		{
-			if (!enabled[i])
-				continue;
-
-			left = std::min(left, static_cast<int>(displays[i]->DX));
-			top = std::min(top, static_cast<int>(displays[i]->DY));
-			right = std::max(right, static_cast<int>(displays[i]->DX + displays[i]->DW) + 1);
-			bottom = std::max(bottom, static_cast<int>(displays[i]->DY + displays[i]->DH) + 1);
-		}
-		width = std::min(right - left, screen_width);
-		height = std::min(bottom - top, screen_height);
-
-		// Pictures which start above the screen are cut there.
-		if (top <= screen_y + 4)
-			top = screen_y;
+		const GSVector4i rect(display.DX, display.DY, display.DX + display.DW + 1, display.DY + display.DH + 1);
+		picture = picture.rempty() ? rect : picture.runion(rect);
 	}
+	if (picture.rempty())
+		return std::nullopt;
+
+	const GSVector4i frame = GSUtil::GetScreenFrame(regs, picture, EmuConfig.GS.PCRTCOffsets, EmuConfig.GS.PCRTCOverscan);
+	const int left = frame.x;
+	const int top = frame.y;
+	const int width = frame.width();
+	const int height = frame.height();
+	const int fields = regs.SMODE2.INT ? 2 : 1;
 
 	// The crop settings are in pixels of the picture.
 	const auto& crop = EmuConfig.GS.Crop;

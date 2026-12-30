@@ -466,10 +466,11 @@ GraphicsSettingsWidget::GraphicsSettingsWidget(SettingsWindow* settings_dialog, 
 		dialog()->registerWidgetHelp(m_display.PCRTCOffsets, tr("Screen Offsets"), tr("Unchecked"),
 			//: PCRTC: Programmable CRT (Cathode Ray Tube) Controller.
 			tr("Enables PCRTC Offsets which position the screen as the game requests. Useful for some games such as WipEout Fusion for its "
-			   "screen shake effect, but can make the picture blurry."));
+			   "screen shake effect, but can make the picture blurry. Otherwise the screen follows the picture."));
 
 		dialog()->registerWidgetHelp(m_display.PCRTCOverscan, tr("Show Overscan"), tr("Unchecked"),
-			tr("Enables the option to show the overscan area on games which draw more than the safe area of the screen."));
+			tr("Shows the parts of the picture which are outside of the visible area of the video signal. Together with Screen Offsets, "
+			   "the whole area of the signal is shown, including the borders around the picture."));
 
 		dialog()->registerWidgetHelp(
 			m_display.fmvAspectRatio, tr("FMV Aspect Ratio Override"), tr("Off (Default)"),
