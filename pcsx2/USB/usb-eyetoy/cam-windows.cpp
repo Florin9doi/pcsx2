@@ -374,12 +374,12 @@ namespace usb_eyetoy
 				else if (frame_format == format_jpeg || frame_format == format_jpeg_cmr)
 				{
 					// flip Y - always required on windows
-					unsigned char* data2 = (unsigned char*)calloc(1, comprBufSize);
+					unsigned char* const data2 = (unsigned char*)calloc(1, comprBufSize);
 					for (int y = 0; y < frame_height; y++)
 					{
 						for (int x = 0; x < frame_width; x++)
 						{
-							unsigned char* src = data + (y * frame_width + x) * bytesPerPixel;
+							const unsigned char* const src = data + (y * frame_width + x) * bytesPerPixel;
 							unsigned char* dst = data2 + ((frame_height - y - 1) * frame_width + x) * bytesPerPixel;
 							dst[0] = src[2];
 							dst[1] = src[1];
@@ -402,20 +402,37 @@ namespace usb_eyetoy
 								{
 									int srcx = 4 * (8 * mx + x);
 									int srcy = frame_height - 4 * (8 * my + y) - 1;
-									unsigned char* src = data + (srcy * frame_width + srcx) * bytesPerPixel;
+									const unsigned char* const src = data + (srcy * frame_width + srcx) * bytesPerPixel;
 									if (srcy < 0)
 									{
 										comprBuf[in_pos++] = 0x01;
 									}
 									else
 									{
-										float r = src[2];
-										float g = src[1];
-										float b = src[0];
+										const float r = src[2];
+										const float g = src[1];
+										const float b = src[0];
 										comprBuf[in_pos++] = std::clamp<u8>(0.299f * r + 0.587f * g + 0.114f * b, 1, 255);
 									}
 								}
 					comprBuf.resize(80 * 64);
+				}
+				else if (frame_format == format_captureeye)
+				{
+					int in_pos = 0;
+					const int offsetX = (frame_width - frame_height) / 2;
+					for (int y = 0; y < 32; y++)
+						for (int x = 0; x < 32; x++)
+						{
+							int srcx = offsetX + x * frame_height / 32;
+							int srcy = frame_height - 1 - (y * frame_height / 32);
+							const unsigned char* const src = data + (srcy * frame_width + srcx) * bytesPerPixel;
+							const float r = src[2];
+							const float g = src[1];
+							const float b = src[0];
+							comprBuf[in_pos++] = 0.299f * r + 0.587f * g + 0.114f * b;
+						}
+					comprBuf.resize(32 * 32);
 				}
 				else
 				{
@@ -482,6 +499,24 @@ namespace usb_eyetoy
 			store_mpeg_frame(comprBuf, comprBufSize);
 			free(comprBuf);
 		}
+		
+		void create_dummy_frame_captureeye()
+		{
+			int comprBufSize = 32 * 32;
+			unsigned char* comprBuf = (unsigned char*)calloc(1, comprBufSize);
+			for (int y = 0; y < 32; y++)
+			{
+				for (int x = 0; x < 32; x++)
+				{
+					//comprBuf[32 * y + x] = 255 * y / 32 + x;
+					//comprBuf[32 * y + x] = ((x / 4 + y / 4) % 2) ? 255 : 0;
+					comprBuf[32 * y + x] = (unsigned char)(255 * (x + y) / 62);
+					//comprBuf[32 * y + x] = ((x + y) % 2) ? 255 : 0;
+				}
+			}
+			store_mpeg_frame(comprBuf, comprBufSize);
+			free(comprBuf);
+		}
 
 		DirectShow::DirectShow()
 		{
@@ -520,6 +555,10 @@ namespace usb_eyetoy
 			if (format == format_yuv400)
 			{
 				create_dummy_frame_ov511p();
+			}
+			else if (format == format_captureeye)
+			{
+				create_dummy_frame_captureeye();
 			}
 			else
 			{

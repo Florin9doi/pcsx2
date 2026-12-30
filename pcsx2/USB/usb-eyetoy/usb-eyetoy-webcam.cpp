@@ -91,6 +91,17 @@ namespace usb_eyetoy
 			if (s->videodev->Open(width, height, format, mirror) != 0)
 				Console.Error("(Eyetoy) Failed to open video device");
 		}
+		else if (s->hw_camera_running && s->subtype == TYPE_CAPTURE_EYE)
+		{
+			constexpr int width = 320;
+			constexpr int height = 240;
+			const FrameFormat format = format_captureeye;
+			constexpr int mirror = 0;
+			Console.WriteLn(
+				"EyeToy : eyetoy_open(); hw=%d, w=%d, h=%d, fmt=%d, mirr=%d", s->hw_camera_running, width, height, format, mirror);
+			if (s->videodev->Open(width, height, format, mirror) != 0)
+				Console.Error("(Eyetoy) Failed to open video device");
+		}
 		else if (s->hw_camera_running && s->subtype == TYPE_CMR)
 		{
 			constexpr int width = 320;
@@ -286,7 +297,7 @@ namespace usb_eyetoy
 		}
 	}
 
-	static void webcam_handle_control_cmr(USBDevice* dev, USBPacket* p, int request, int value, int index, int length, u8* data)
+	static void webcam_handle_control_captureeye(USBDevice* dev, USBPacket* p, int request, int value, int index, int length, u8* data)
 	{
 		EYETOYState* s = USB_CONTAINER_OF(dev, EYETOYState, dev);
 		int ret = 0;
@@ -294,7 +305,6 @@ namespace usb_eyetoy
 		ret = usb_desc_handle_control(dev, p, request, value, index, length, data);
 		if (ret >= 0)
 		{
-			//Console.Warning("CMR: req=%x, val=%x, idx=%x, len=%x", request, value, index, length);
 			return;
 		}
 
@@ -312,7 +322,27 @@ namespace usb_eyetoy
 			{
 				pos += sprintf(buf + pos, "%02x ", data[i]);
 			}
-			//Console.Warning("%s:%d : req=%04x val=%04x idx=%02x len=%x data : %s", __FUNCTION__, __LINE__, request, value, index, length, buf);
+			Console.Warning("%s:%d : req=%04x val=%04x idx=%02x len=%x data : %s", __FUNCTION__, __LINE__, request, value, index, length, buf);
+		}
+		p->actual_length = length;
+	}
+
+	static void webcam_handle_control_cmr(USBDevice* dev, USBPacket* p, int request, int value, int index, int length, u8* data)
+	{
+		EYETOYState* s = USB_CONTAINER_OF(dev, EYETOYState, dev);
+		int ret = 0;
+
+		ret = usb_desc_handle_control(dev, p, request, value, index, length, data);
+		if (ret >= 0)
+		{
+			return;
+		}
+
+		if (request & 0x8000)
+		{
+			// IN
+			memset(data, 0, length);
+			//data[0] = 2; // busy
 		}
 		p->actual_length = length;
 	}
@@ -449,6 +479,65 @@ namespace usb_eyetoy
 		}
 	}
 	
+	static void webcam_handle_data_captureeye(USBDevice* dev, USBPacket* p)
+	{
+		EYETOYState* s = USB_CONTAINER_OF(dev, EYETOYState, dev);
+		static constexpr unsigned int max_ep_size = 1056;
+		const u8 devep = p->ep->nr;
+
+		if (!s->hw_camera_running)
+		{
+			Console.WriteLn("EyeToy : initialization done; start the camera");
+			s->hw_camera_running = 1;
+			open_camera(s);
+		}
+
+		switch (p->pid)
+		{
+			case USB_TOKEN_IN:
+				pxAssert(p->buffer_size <= max_ep_size);
+				std::memset(p->buffer_ptr, 0x00, p->buffer_size);
+				if (s->frame_step == 0)
+				{
+					s->mpeg_frame_size = s->videodev->GetImage(s->mpeg_frame_data.get(), 320 * 240 * 3);
+					if (s->mpeg_frame_size == 0)
+					{
+						p->status = USB_RET_NAK;
+						break;
+					}
+
+					//u8 data[max_ep_size];
+					//std::memcpy(data, s->mpeg_frame_data.get(), 32*32);
+					//static u8 footer[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+					//std::memcpy(data + 32 * 32, footer, sizeof(footer));
+					//usb_packet_copy(p, data, sizeof(data));
+					usb_packet_copy(p, s->mpeg_frame_data.get(), 32*32);
+
+					//s->mpeg_frame_offset = data_pk;
+					s->frame_step++;
+				}
+				else
+				{
+					s->frame_step = 0;
+					p->status = USB_RET_NAK;
+				}
+				break;
+			case USB_TOKEN_OUT:
+				{
+					char buf[255];
+					u8 pos = 0;
+					for (int i = 0; i < p->buffer_size; i++)
+					{
+						pos += sprintf(buf + pos, "%02x ", p->buffer_ptr[i]);
+					}
+					Console.Warning("%s:%d : data : %s", __FUNCTION__, __LINE__, buf);
+				}
+			default:
+				p->status = USB_RET_STALL;
+				break;
+		}
+	}
+
 	static void webcam_handle_data_cmr(USBDevice* dev, USBPacket* p)
 	{
 		EYETOYState* s = USB_CONTAINER_OF(dev, EYETOYState, dev);
@@ -483,10 +572,7 @@ namespace usb_eyetoy
 							break;
 						}
 
-						static const unsigned int max_ep_size = 1023;
 						u8 data[max_ep_size];
-						pxAssert(p->buffer_size <= max_ep_size);
-
 						static constexpr const u8 header[] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00};
 						std::memcpy(data, header, sizeof(header));
 
@@ -569,6 +655,15 @@ namespace usb_eyetoy
 			s->dev.klass.handle_control = webcam_handle_control_ov511p;
 			s->dev.klass.handle_data = webcam_handle_data_ov511p;
 		}
+		else if (subtype == TYPE_CAPTURE_EYE)
+		{
+			if (usb_desc_parse_dev(captureeye_dev_descriptor, sizeof(captureeye_dev_descriptor), s->desc, s->desc_dev) < 0)
+				goto fail;
+			if (usb_desc_parse_config(captureeye_config_descriptor, sizeof(captureeye_config_descriptor), s->desc_dev) < 0)
+				goto fail;
+			s->dev.klass.handle_control = webcam_handle_control_captureeye;
+			s->dev.klass.handle_data = webcam_handle_data_captureeye;
+		}
 		else if (subtype == TYPE_CMR)
 		{
 			if (usb_desc_parse_dev(cmr_dev_descriptor, sizeof(cmr_dev_descriptor), s->desc, s->desc_dev) < 0)
@@ -642,6 +737,7 @@ namespace usb_eyetoy
 	{
 		static const char* subtypes[] = {
 			TRANSLATE_NOOP("USB", "Sony EyeToy"),
+			TRANSLATE_NOOP("USB", "OV511+"),
 			TRANSLATE_NOOP("USB", "Konami Capture Eye"),
 			TRANSLATE_NOOP("USB", "Sony CMR"),
 		};
@@ -668,6 +764,7 @@ namespace usb_eyetoy
 				return info;
 			}
 			case TYPE_OV511P:
+			case TYPE_CAPTURE_EYE:
 			case TYPE_CMR:
 			{
 				static constexpr const SettingInfo info[] = {

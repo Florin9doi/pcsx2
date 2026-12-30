@@ -14,14 +14,16 @@ namespace usb_eyetoy
 	{
 		format_mpeg,
 		format_jpeg,
+		format_yuv400,
+		format_captureeye,
 		format_jpeg_cmr,
-		format_yuv400
 	};
 
 	enum DeviceType
 	{
 		TYPE_EYETOY,
 		TYPE_OV511P,
+		TYPE_CAPTURE_EYE,
 		TYPE_CMR,
 	};
 
