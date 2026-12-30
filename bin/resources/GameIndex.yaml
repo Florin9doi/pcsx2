@@ -17837,6 +17837,13 @@ SLES-51362:
 SLES-51363:
   name: "Music 3000"
   region: "PAL-M5"
+  patches:
+    BFD8B154:
+      content: |-
+        // Don't close and reopen the USB sampler (microphone) as soon as it was found.
+        // The driver runs out of transfer descriptors and reports an error, or hangs.
+        patch=1,EE,001255D0,word,00000000
+        patch=1,EE,001255D8,word,00000000
 SLES-51365:
   name: "BMX XXX"
   region: "PAL-M4"
