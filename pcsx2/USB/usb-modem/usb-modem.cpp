@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 
 namespace usb_modem
 {
@@ -23,15 +24,18 @@ namespace usb_modem
 		OMRON,
 		SUNTAC,
 		CONEXANT,
+		MULTITECH,
 	};
 
 	static const char* s_model_names[] = {
 		"Omron Viaggio (ME56PS2)",
 		"Suntac OnlineStation (MS56KPS2)",
 		"Conexant SmartSCM (P2GATE DFML-560/P2)",
+		"Multi-Tech MultiMobileUSB",
 	};
 
 	static constexpr u32 MAX_PACKET_SIZE = 64;
+	static constexpr u8 MULTITECH_CDC_CONFIG = 2;
 
 	// 16550 modem status and line status, used by the Omron (FTDI) and the Conexant modem
 	static constexpr u8 MSR_CTS = 1 << 4;
@@ -95,6 +99,36 @@ namespace usb_modem
 		0x07, 0x05, 0x04, 0x02, MAX_PACKET_SIZE, 0x00, 0x00, // GPIO, LEDs
 		0x07, 0x05, 0x84, 0x02, MAX_PACKET_SIZE, 0x00, 0x00,
 	};
+
+	static constexpr u8 s_multitech_device_descriptor[] = {
+		0x12, 0x01, 0x00, 0x01, // USB 1.0
+		0x02, 0x00, 0x00, 0x08, // Communications device
+		0xe0, 0x06, 0x03, 0xf1, // 06e0:f103
+		0x00, 0x01, // Version 1.00
+		0x01, 0x02, 0x00, // Strings
+		0x02, // bNumConfigurations
+	};
+	static constexpr u8 s_multitech_config_descriptor[] = {
+		// Vendor specific protocol, not emulated. The PS2 driver (SNDRV002.IRX) always selects the second configuration.
+		0x09, 0x02, 0x29, 0x00, // wTotalLength 41
+		0x02, 0x01, 0x03, 0xa0, 0xc8, // Remote wakeup, 400 mA
+		0x09, 0x04, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x04, // Control interface
+		0x09, 0x04, 0x01, 0x00, 0x02, 0xff, 0xff, 0xff, 0x05, // Data interface
+		0x07, 0x05, 0x02, 0x02, 0x10, 0x00, 0x00, // Bulk out
+		0x07, 0x05, 0x84, 0x03, 0x3f, 0x00, 0x02, // Interrupt in
+
+		// CDC ACM
+		0x09, 0x02, 0x3c, 0x00, // wTotalLength 60
+		0x02, MULTITECH_CDC_CONFIG, 0x06, 0xa0, 0xc8, // Remote wakeup, 400 mA
+		0x09, 0x04, 0x00, 0x00, 0x01, 0x02, 0x02, 0x01, 0x04, // Control interface
+		0x03, 0x24, 0x00, // Header
+		0x05, 0x24, 0x01, 0x03, 0x01, // Call management
+		0x04, 0x24, 0x02, 0x07, // Abstract control management
+		0x07, 0x05, 0x84, 0x03, 0x20, 0x00, 0x80, // Interrupt in, notifications
+		0x09, 0x04, 0x01, 0x00, 0x02, 0x0a, 0x02, 0x01, 0x05, // Data interface
+		0x07, 0x05, 0x02, 0x02, MAX_PACKET_SIZE, 0x00, 0x00, // Bulk out
+		0x07, 0x05, 0x86, 0x02, MAX_PACKET_SIZE, 0x00, 0x00, // Bulk in
+	};
 	// clang-format on
 
 	struct ModelInfo
@@ -109,6 +143,9 @@ namespace usb_modem
 		{s_suntac_device_descriptor, s_suntac_config_descriptor, {"", "SUNTAC", "MS56KPS2", "N/A"}},
 		{s_conexant_device_descriptor, s_conexant_config_descriptor,
 			{"", "Conexant Systems, Inc.", "V.90 Modem with USB (Game App)", "N/A"}},
+		{s_multitech_device_descriptor, s_multitech_config_descriptor,
+			{"", "Multi-Tech Systems, Inc.", "MultiModemUSB", "Multi-Tech NT Modem USB", "Multi-Tech Win95 Modem USB",
+				"Control Interface", "Data Interface"}},
 	};
 	static_assert(std::size(s_model_names) == std::size(s_models));
 
@@ -139,6 +176,46 @@ namespace usb_modem
 		}
 	}
 
+#pragma pack(push, 1)
+	/// CDC: SET_LINE_CODING and GET_LINE_CODING
+	struct CdcLineCoding
+	{
+		u32 baud_rate;
+		u8 stop_bits; // 0: 1, 1: 1.5, 2: 2
+		u8 parity; // 0: none
+		u8 data_bits;
+	};
+	static_assert(sizeof(CdcLineCoding) == 7);
+
+	/// CDC: SERIAL_STATE notification
+	struct CdcSerialState
+	{
+		u8 request_type;
+		u8 notification;
+		u16 value;
+		u16 interface;
+		u16 length; // of the following part
+		union
+		{
+			u16 state;
+			struct
+			{
+				u16 dcd : 1;
+				u16 dsr : 1;
+				u16 break_received : 1;
+				u16 ring : 1;
+				u16 framing_error : 1;
+				u16 parity_error : 1;
+				u16 overrun : 1;
+				u16 : 9;
+			};
+		};
+	};
+	static_assert(sizeof(CdcSerialState) == 10);
+#pragma pack(pop)
+
+	static constexpr CdcLineCoding DEFAULT_LINE_CODING = {115200, 0, 0, 8};
+
 	struct ModemState
 	{
 		ModemState(u32 model_, u32 port_)
@@ -160,6 +237,7 @@ namespace usb_modem
 		s64 last_status_time = 0;
 		s32 last_status = -1; // -1: not sent yet
 		bool rts = true; // Conexant only
+		CdcLineCoding line_coding = DEFAULT_LINE_CODING; // Multi-Tech only
 
 		void Poll()
 		{
@@ -190,6 +268,14 @@ namespace usb_modem
 			return MSR_CTS | MSR_DSR | (modem.HasCarrier() ? MSR_DCD : 0);
 		}
 	};
+
+	// Suntac and Multi-Tech: only data, without a status
+	static s32 RawIn(ModemState* s, u8* data, u32 size)
+	{
+		if (!s->modem.HasData())
+			return USB_RET_NAK;
+		return static_cast<s32>(s->modem.Read(data, size));
+	}
 
 	// Omron: an FTDI USB serial converter
 
@@ -290,12 +376,6 @@ namespace usb_modem
 		return 2;
 	}
 
-	static s32 SuntacIn(ModemState* s, u8* data, u32 size)
-	{
-		if (!s->modem.HasData())
-			return USB_RET_NAK;
-		return static_cast<s32>(s->modem.Read(data, size));
-	}
 
 	// Conexant: the registers of a 16550 UART
 
@@ -342,12 +422,69 @@ namespace usb_modem
 		return static_cast<s32>(2 + count * 2);
 	}
 
+	// Multi-Tech: USB communications device class, abstract control model
+
+	static bool MultiTechControl(ModemState* s, USBPacket* p, int request, int value, int length, u8* data)
+	{
+		enum : u8
+		{
+			SET_LINE_CODING = 0x20,
+			GET_LINE_CODING = 0x21,
+			SET_CONTROL_LINE_STATE = 0x22,
+			SEND_BREAK = 0x23,
+		};
+
+		switch (request)
+		{
+			case ClassInterfaceOutRequest | SET_LINE_CODING:
+				if (length < static_cast<int>(sizeof(s->line_coding)))
+					return false;
+				std::memcpy(&s->line_coding, data, sizeof(s->line_coding));
+				return true;
+
+			case ClassInterfaceRequest | GET_LINE_CODING:
+				p->actual_length = std::min<int>(length, sizeof(s->line_coding));
+				std::memcpy(data, &s->line_coding, p->actual_length);
+				return true;
+
+			case ClassInterfaceOutRequest | SET_CONTROL_LINE_STATE:
+				// Bit 0: DTR, bit 1: RTS
+				s->modem.SetDtr(value & 0x0001);
+				return true;
+
+			case ClassInterfaceOutRequest | SEND_BREAK:
+				return true;
+
+			default:
+				return false;
+		}
+	}
+
+	static s32 MultiTechInterrupt(ModemState* s, u8* data, u32 size)
+	{
+		CdcSerialState packet = {};
+		packet.request_type = 0xa1; // Class, from the interface
+		packet.notification = 0x20; // SERIAL_STATE
+		packet.length = sizeof(packet.state);
+		packet.dcd = s->modem.HasCarrier();
+		packet.dsr = 1;
+
+		const u8 status = static_cast<u8>(packet.state);
+		if (size < sizeof(packet) || !s->IsStatusDue(status, false))
+			return USB_RET_NAK;
+
+		s->StatusSent(status);
+		std::memcpy(data, &packet, sizeof(packet));
+		return sizeof(packet);
+	}
+
 	static void modem_handle_reset(USBDevice* dev)
 	{
 		ModemState* s = USB_CONTAINER_OF(dev, ModemState, dev);
 		s->modem.Reset();
 		s->last_status = -1;
 		s->rts = true;
+		s->line_coding = DEFAULT_LINE_CODING;
 	}
 
 	static void modem_handle_control(USBDevice* dev, USBPacket* p, int request, int value, int index, int length, uint8_t* data)
@@ -362,6 +499,8 @@ namespace usb_modem
 			handled = OmronControl(s, p, request, value, length, data);
 		else if (s->model == SUNTAC)
 			handled = SuntacControl(s, p, request, value, length, data);
+		else if (s->model == MULTITECH)
+			handled = MultiTechControl(s, p, request, value, length, data);
 
 		if (!handled)
 			p->status = USB_RET_STALL;
@@ -372,6 +511,12 @@ namespace usb_modem
 		ModemState* s = USB_CONTAINER_OF(dev, ModemState, dev);
 		const u8 endpoint = p->ep->nr;
 		s->Poll();
+
+		if (s->model == MULTITECH && dev->configuration != MULTITECH_CDC_CONFIG)
+		{
+			p->status = USB_RET_STALL;
+			return;
+		}
 
 		if (p->pid == USB_TOKEN_OUT)
 		{
@@ -410,11 +555,15 @@ namespace usb_modem
 		if (s->model == OMRON && endpoint == 2)
 			result = OmronIn(s, data.data(), size);
 		else if (s->model == SUNTAC && endpoint == 1)
-			result = SuntacIn(s, data.data(), size);
+			result = RawIn(s, data.data(), size);
 		else if (s->model == SUNTAC && endpoint == 3)
 			result = SuntacInterrupt(s, data.data(), size);
 		else if (s->model == CONEXANT && endpoint == 3)
 			result = ConexantIn(s, data.data(), size);
+		else if (s->model == MULTITECH && endpoint == 4)
+			result = MultiTechInterrupt(s, data.data(), size);
+		else if (s->model == MULTITECH && endpoint == 6)
+			result = RawIn(s, data.data(), size);
 
 		if (result < 0)
 		{
@@ -493,6 +642,8 @@ namespace usb_modem
 
 		s->modem.DoState(sw);
 		sw.Do(&s->rts);
+		if (s->model == MULTITECH)
+			sw.DoPOD(&s->line_coding);
 		if (sw.IsReading())
 		{
 			s->last_poll = 0;
