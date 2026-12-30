@@ -33,6 +33,24 @@ namespace usb_pad
 		"Logitech GT Force" //actual index @ 0x20
 	};
 
+	static const USBDescStrings momo_racing_desc_strings = {
+		"",
+		"Logitech",
+		"MOMO Racing"
+	};
+
+	static const USBDescStrings momo_force_desc_strings = {
+		"",
+		"Logitech",
+		"Logitech MOMO Force"
+	};
+
+	static const USBDescStrings sidewinder_desc_strings = {
+		"",
+		"Microsoft",
+		"SideWinder Force Feedback Wheel (USB)"
+	};
+
 	static int MapSteeringCurveExponentOptionToExponent(const std::string& option)
 	{
 		int exponent = 0;
@@ -111,6 +129,9 @@ namespace usb_pad
 	{
 		data.steering = steering_range;
 		mFFstate = {};
+		momo_raw_mode = false;
+		if (type == WT_SIDEWINDER)
+			sidewinder_ff.Reset(mFFdev.get());
 	}
 
 	float WheelState::GetBindValue(u32 bind_index) const
@@ -289,6 +310,8 @@ namespace usb_pad
 
 		mFFdev.reset();
 		mFFdev = CreateSDLFFDevice(mFFdevName);
+		if (type == WT_SIDEWINDER)
+			sidewinder_ff.Refresh(mFFdev.get());
 	}
 
 	void WheelState::ParseFFData(const ff_data* ffdata, bool isDFP)
@@ -378,12 +401,93 @@ namespace usb_pad
 						usb_packet_copy(p, &s->dfp, sizeof(s->dfp));
 						break;
 					}
+
+					case WT_MOMO_RACING:
+					{
+						s->momo_racing = {};
+						s->momo_racing.steering = s->data.steering;
+						s->momo_racing.button1 = s->GetBindValue(CID_L1);
+						s->momo_racing.button2 = s->GetBindValue(CID_R1);
+						s->momo_racing.button3 = s->GetBindValue(CID_CROSS);
+						s->momo_racing.button4 = s->GetBindValue(CID_SQUARE);
+						s->momo_racing.button5 = s->GetBindValue(CID_CIRCLE);
+						s->momo_racing.button6 = s->GetBindValue(CID_TRIANGLE);
+						s->momo_racing.button7 = s->GetBindValue(CID_SELECT);
+						s->momo_racing.button8 = s->GetBindValue(CID_START);
+						s->momo_racing.button9 = s->GetBindValue(CID_L2);
+						s->momo_racing.button10 = s->GetBindValue(CID_R2);
+						s->momo_racing.throttle = s->data.throttle;
+						s->momo_racing.brake = s->data.brake;
+						usb_packet_copy(p, &s->momo_racing, sizeof(s->momo_racing));
+						break;
+					}
+
+					case WT_MOMO_FORCE:
+					{
+						s->momo_force = {};
+						s->momo_force.steering = s->data.steering;
+						s->momo_force.button1 = s->GetBindValue(CID_L1);
+						s->momo_force.button2 = s->GetBindValue(CID_R1);
+						s->momo_force.button3 = s->GetBindValue(CID_CROSS);
+						s->momo_force.button4 = s->GetBindValue(CID_SQUARE);
+						s->momo_force.button5 = s->GetBindValue(CID_CIRCLE);
+						s->momo_force.button6 = s->GetBindValue(CID_TRIANGLE);
+						s->momo_force.button7 = s->GetBindValue(CID_SELECT);
+						s->momo_force.button8 = s->GetBindValue(CID_START);
+						s->momo_force.throttle = s->data.throttle;
+						s->momo_force.brake = s->data.brake;
+						if (s->momo_raw_mode)
+						{
+							// LGDEV.IRX sends CMD_RAW_MODE and only reads 8 bits. It calibrates the values itself if the last byte is 0.
+							// PDIUSB.IRX (Gran Turismo 3) doesn't send it and reads 10 bits.
+							s->momo_force_raw.steering = static_cast<u8>(s->data.steering >> 2);
+							s->momo_force_raw.steering_low = s->data.steering & 3;
+							s->momo_force.calibrated = 1;
+							s->momo_force.brake = 0xFF - s->data.brake; // LGDEV.IRX only inverts the throttle, PDIUSB.IRX games expect both to fall
+						}
+						usb_packet_copy(p, &s->momo_force, sizeof(s->momo_force));
+						break;
+					}
+
+					case WT_SIDEWINDER:
+					{
+						s->sidewinder = {};
+						s->sidewinder.report_id = 1;
+						s->sidewinder.steering = static_cast<s16>(s->data.steering - s->steering_range);
+						s->sidewinder.throttle = s->data.throttle >> 2;
+						s->sidewinder.brake = s->data.brake >> 2;
+						s->sidewinder.a = s->GetBindValue(CID_CROSS);
+						s->sidewinder.b = s->GetBindValue(CID_CIRCLE);
+						s->sidewinder.c = s->GetBindValue(CID_SELECT);
+						s->sidewinder.x = s->GetBindValue(CID_SQUARE);
+						s->sidewinder.y = s->GetBindValue(CID_TRIANGLE);
+						s->sidewinder.z = s->GetBindValue(CID_START);
+						s->sidewinder.left_paddle = s->GetBindValue(CID_L1);
+						s->sidewinder.right_paddle = s->GetBindValue(CID_R1);
+						s->sidewinder_ff.Update(s->mFFdev.get());
+						usb_packet_copy(p, &s->sidewinder, sizeof(s->sidewinder));
+						break;
+					}
+
+					default:
+						goto fail;
 				}
 				break;
 			}
 			case USB_TOKEN_OUT:
 			{
+				if (s->type == WT_SIDEWINDER)
+				{
+					s->sidewinder_ff.ProcessOutput(s->mFFdev.get(), std::span<const u8>(p->buffer_ptr, p->buffer_size));
+					break;
+				}
+
 				const ff_data* ffdata = reinterpret_cast<const ff_data*>(p->buffer_ptr);
+				if (s->type == WT_MOMO_FORCE && ffdata->cmdslot == CMD_RAW_MODE)
+				{
+					s->momo_raw_mode = true;
+					break;
+				}
 				const bool hires = (s->type == WT_DRIVING_FORCE_PRO);
 				s->ParseFFData(ffdata, hires);
 				break;
@@ -433,6 +537,21 @@ namespace usb_pad
 							ret = sizeof(pad_driving_force_pro_hid_report_descriptor);
 							memcpy(data, pad_driving_force_pro_hid_report_descriptor, ret);
 						}
+						else if (s->type == WT_MOMO_RACING)
+						{
+							ret = sizeof(pad_momo_racing_hid_report_descriptor);
+							memcpy(data, pad_momo_racing_hid_report_descriptor, ret);
+						}
+						else if (s->type == WT_MOMO_FORCE)
+						{
+							ret = sizeof(pad_momo_hid_report_descriptor);
+							memcpy(data, pad_momo_hid_report_descriptor, ret);
+						}
+						else if (s->type == WT_SIDEWINDER)
+						{
+							ret = sizeof(sidewinder_ffw_hid_descriptor);
+							memcpy(data, sidewinder_ffw_hid_descriptor, ret);
+						}
 						p->actual_length = ret;
 						break;
 					default:
@@ -442,11 +561,29 @@ namespace usb_pad
 
 			/* hid specific requests */
 			case SET_REPORT:
+				if (s->type == WT_SIDEWINDER && value == ((3 << 8) | SW_FEATURE_CREATE_EFFECT) && length >= 4)
+				{
+					SideWinderFeatureReport report = {};
+					std::memcpy(&report, data, std::min<size_t>(length, sizeof(report)));
+					s->sidewinder_ff.CreateEffect(report);
+				}
 				if (length > 0)
 				{
 					p->actual_length = 0;
 				}
 				break;
+			case GET_REPORT:
+			{
+				SideWinderFeatureReport report;
+				if (s->type != WT_SIDEWINDER || (value >> 8) != 3)
+					goto fail;
+				ret = std::min<int>(s->sidewinder_ff.GetFeatureReport(value & 0xff, &report), length);
+				if (ret == 0)
+					goto fail;
+				std::memcpy(data, &report, ret);
+				p->actual_length = ret;
+				break;
+			}
 			case SET_IDLE:
 				break;
 			default:
@@ -514,6 +651,27 @@ namespace usb_pad
 				if (usb_desc_parse_config(dfp_config_descriptor, sizeof(dfp_config_descriptor), s->desc_dev) < 0)
 					goto fail;
 				break;
+			case WT_MOMO_RACING:
+				s->desc.str = momo_racing_desc_strings;
+				if (usb_desc_parse_dev(momo_racing_dev_descriptor, sizeof(momo_racing_dev_descriptor), s->desc, s->desc_dev) < 0)
+					goto fail;
+				if (usb_desc_parse_config(momo_racing_config_descriptor, sizeof(momo_racing_config_descriptor), s->desc_dev) < 0)
+					goto fail;
+				break;
+			case WT_MOMO_FORCE:
+				s->desc.str = momo_force_desc_strings;
+				if (usb_desc_parse_dev(momo_force_dev_descriptor, sizeof(momo_force_dev_descriptor), s->desc, s->desc_dev) < 0)
+					goto fail;
+				if (usb_desc_parse_config(momo_force_config_descriptor, sizeof(momo_force_config_descriptor), s->desc_dev) < 0)
+					goto fail;
+				break;
+			case WT_SIDEWINDER:
+				s->desc.str = sidewinder_desc_strings;
+				if (usb_desc_parse_dev(sidewinder_ffw_dev_descriptor, sizeof(sidewinder_ffw_dev_descriptor), s->desc, s->desc_dev) < 0)
+					goto fail;
+				if (usb_desc_parse_config(sidewinder_ffw_config_descriptor, sizeof(sidewinder_ffw_config_descriptor), s->desc_dev) < 0)
+					goto fail;
+				break;
 			default:
 				break;
 		}
@@ -552,6 +710,16 @@ namespace usb_pad
 
 		sw.Do(&s->data.last_steering);
 		sw.DoPOD(&s->mFFstate);
+		if (s->type == WT_MOMO_FORCE)
+		{
+			sw.Do(&s->momo_raw_mode);
+		}
+		else if (s->type == WT_SIDEWINDER)
+		{
+			s->sidewinder_ff.DoState(sw);
+			if (sw.IsReading())
+				s->sidewinder_ff.Refresh(s->mFFdev.get());
+		}
 		return true;
 	}
 
@@ -577,7 +745,10 @@ namespace usb_pad
 		static const char* subtypes[] = {
 			TRANSLATE_NOOP("USB", "Driving Force"),
 			TRANSLATE_NOOP("USB", "Driving Force Pro"),
-			TRANSLATE_NOOP("USB", "GT Force")
+			TRANSLATE_NOOP("USB", "GT Force"),
+			TRANSLATE_NOOP("USB", "MOMO Racing"),
+			TRANSLATE_NOOP("USB", "MOMO Force"),
+			TRANSLATE_NOOP("USB", "SideWinder Force Feedback Wheel"),
 		};
 		return subtypes;
 	}
@@ -656,6 +827,68 @@ namespace usb_pad
 					{"L3", TRANSLATE_NOOP("USB", "L3"), nullptr, InputBindingInfo::Type::Button, CID_L3, GenericInputBinding::L3},
 					{"R3", TRANSLATE_NOOP("USB", "R3"), nullptr, InputBindingInfo::Type::Button, CID_R3, GenericInputBinding::R3},
 					{"FFDevice", "Force Feedback", nullptr, InputBindingInfo::Type::Device, 0, GenericInputBinding::Unknown},
+				};
+				return bindings;
+			}
+
+			case WT_MOMO_RACING:
+			{
+				static constexpr const InputBindingInfo bindings[] = {
+					{"SteeringLeft", TRANSLATE_NOOP("USB", "Steering Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_L, GenericInputBinding::LeftStickLeft},
+					{"SteeringRight", TRANSLATE_NOOP("USB", "Steering Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_R, GenericInputBinding::LeftStickRight},
+					{"Throttle", TRANSLATE_NOOP("USB", "Throttle"), nullptr, InputBindingInfo::Type::HalfAxis, CID_THROTTLE, GenericInputBinding::R2},
+					{"Brake", TRANSLATE_NOOP("USB", "Brake"), nullptr, InputBindingInfo::Type::HalfAxis, CID_BRAKE, GenericInputBinding::L2},
+					{"L1", TRANSLATE_NOOP("USB", "Left Paddle (Button 1)"), nullptr, InputBindingInfo::Type::Button, CID_L1, GenericInputBinding::L1},
+					{"R1", TRANSLATE_NOOP("USB", "Right Paddle (Button 2)"), nullptr, InputBindingInfo::Type::Button, CID_R1, GenericInputBinding::R1},
+					{"Cross", TRANSLATE_NOOP("USB", "Button 3"), nullptr, InputBindingInfo::Type::Button, CID_CROSS, GenericInputBinding::Cross},
+					{"Square", TRANSLATE_NOOP("USB", "Button 4"), nullptr, InputBindingInfo::Type::Button, CID_SQUARE, GenericInputBinding::Square},
+					{"Circle", TRANSLATE_NOOP("USB", "Button 5"), nullptr, InputBindingInfo::Type::Button, CID_CIRCLE, GenericInputBinding::Circle},
+					{"Triangle", TRANSLATE_NOOP("USB", "Button 6"), nullptr, InputBindingInfo::Type::Button, CID_TRIANGLE, GenericInputBinding::Triangle},
+					{"Select", TRANSLATE_NOOP("USB", "Button 7"), nullptr, InputBindingInfo::Type::Button, CID_SELECT, GenericInputBinding::Select},
+					{"Start", TRANSLATE_NOOP("USB", "Button 8"), nullptr, InputBindingInfo::Type::Button, CID_START, GenericInputBinding::Start},
+					{"L2", TRANSLATE_NOOP("USB", "Shift Up (Button 9)"), nullptr, InputBindingInfo::Type::Button, CID_L2, GenericInputBinding::L3},
+					{"R2", TRANSLATE_NOOP("USB", "Shift Down (Button 10)"), nullptr, InputBindingInfo::Type::Button, CID_R2, GenericInputBinding::R3},
+					{"FFDevice", TRANSLATE_NOOP("USB", "Force Feedback"), nullptr, InputBindingInfo::Type::Device, 0, GenericInputBinding::Unknown},
+				};
+				return bindings;
+			}
+
+			case WT_MOMO_FORCE:
+			{
+				static constexpr const InputBindingInfo bindings[] = {
+					{"SteeringLeft", TRANSLATE_NOOP("USB", "Steering Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_L, GenericInputBinding::LeftStickLeft},
+					{"SteeringRight", TRANSLATE_NOOP("USB", "Steering Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_R, GenericInputBinding::LeftStickRight},
+					{"Throttle", TRANSLATE_NOOP("USB", "Throttle"), nullptr, InputBindingInfo::Type::HalfAxis, CID_THROTTLE, GenericInputBinding::R2},
+					{"Brake", TRANSLATE_NOOP("USB", "Brake"), nullptr, InputBindingInfo::Type::HalfAxis, CID_BRAKE, GenericInputBinding::L2},
+					{"L1", TRANSLATE_NOOP("USB", "Left Paddle (Button 1)"), nullptr, InputBindingInfo::Type::Button, CID_L1, GenericInputBinding::L1},
+					{"R1", TRANSLATE_NOOP("USB", "Right Paddle (Button 2)"), nullptr, InputBindingInfo::Type::Button, CID_R1, GenericInputBinding::R1},
+					{"Cross", TRANSLATE_NOOP("USB", "Button 3"), nullptr, InputBindingInfo::Type::Button, CID_CROSS, GenericInputBinding::Cross},
+					{"Square", TRANSLATE_NOOP("USB", "Button 4"), nullptr, InputBindingInfo::Type::Button, CID_SQUARE, GenericInputBinding::Square},
+					{"Circle", TRANSLATE_NOOP("USB", "Button 5"), nullptr, InputBindingInfo::Type::Button, CID_CIRCLE, GenericInputBinding::Circle},
+					{"Triangle", TRANSLATE_NOOP("USB", "Button 6"), nullptr, InputBindingInfo::Type::Button, CID_TRIANGLE, GenericInputBinding::Triangle},
+					{"Select", TRANSLATE_NOOP("USB", "Button 7"), nullptr, InputBindingInfo::Type::Button, CID_SELECT, GenericInputBinding::Select},
+					{"Start", TRANSLATE_NOOP("USB", "Button 8"), nullptr, InputBindingInfo::Type::Button, CID_START, GenericInputBinding::Start},
+					{"FFDevice", TRANSLATE_NOOP("USB", "Force Feedback"), nullptr, InputBindingInfo::Type::Device, 0, GenericInputBinding::Unknown},
+				};
+				return bindings;
+			}
+
+			case WT_SIDEWINDER:
+			{
+				static constexpr const InputBindingInfo bindings[] = {
+					{"SteeringLeft", TRANSLATE_NOOP("USB", "Steering Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_L, GenericInputBinding::LeftStickLeft},
+					{"SteeringRight", TRANSLATE_NOOP("USB", "Steering Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_STEERING_R, GenericInputBinding::LeftStickRight},
+					{"Throttle", TRANSLATE_NOOP("USB", "Throttle"), nullptr, InputBindingInfo::Type::HalfAxis, CID_THROTTLE, GenericInputBinding::R2},
+					{"Brake", TRANSLATE_NOOP("USB", "Brake"), nullptr, InputBindingInfo::Type::HalfAxis, CID_BRAKE, GenericInputBinding::L2},
+					{"A", TRANSLATE_NOOP("USB", "A"), nullptr, InputBindingInfo::Type::Button, CID_CROSS, GenericInputBinding::Cross},
+					{"B", TRANSLATE_NOOP("USB", "B"), nullptr, InputBindingInfo::Type::Button, CID_CIRCLE, GenericInputBinding::Circle},
+					{"C", TRANSLATE_NOOP("USB", "C"), nullptr, InputBindingInfo::Type::Button, CID_SELECT, GenericInputBinding::Select},
+					{"X", TRANSLATE_NOOP("USB", "X"), nullptr, InputBindingInfo::Type::Button, CID_SQUARE, GenericInputBinding::Square},
+					{"Y", TRANSLATE_NOOP("USB", "Y"), nullptr, InputBindingInfo::Type::Button, CID_TRIANGLE, GenericInputBinding::Triangle},
+					{"Z", TRANSLATE_NOOP("USB", "Z"), nullptr, InputBindingInfo::Type::Button, CID_START, GenericInputBinding::Start},
+					{"L1", TRANSLATE_NOOP("USB", "Left Paddle"), nullptr, InputBindingInfo::Type::Button, CID_L1, GenericInputBinding::L1},
+					{"R1", TRANSLATE_NOOP("USB", "Right Paddle"), nullptr, InputBindingInfo::Type::Button, CID_R1, GenericInputBinding::R1},
+					{"FFDevice", TRANSLATE_NOOP("USB", "Force Feedback"), nullptr, InputBindingInfo::Type::Device, 0, GenericInputBinding::Unknown},
 				};
 				return bindings;
 			}

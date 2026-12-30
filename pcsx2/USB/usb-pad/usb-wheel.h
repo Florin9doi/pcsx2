@@ -6,6 +6,7 @@
 #include "USB/qemu-usb/desc.h"
 #include "USB/deviceproxy.h"
 #include "usb-pad-ff.h"
+#include "usb-sidewinder-ffw.h"
 
 namespace usb_pad
 {
@@ -14,6 +15,10 @@ namespace usb_pad
 		WT_DRIVING_FORCE, // DF or any other LT wheel in compatibility mode
 		WT_DRIVING_FORCE_PRO,
 		WT_GT_FORCE, // Formula Force GP
+		// The numbers are stored in settings and save states, add new types here
+		WT_MOMO_RACING,
+		WT_MOMO_FORCE,
+		WT_SIDEWINDER,
 		WT_COUNT,
 	};
 
@@ -168,6 +173,57 @@ namespace usb_pad
 				u8 set1 : 1; // always set
 				u8 : 3;
 			} dfp;
+
+			// MOMO Racing
+			struct
+			{
+				u32 steering : 10; // 000=Left, 3ff=Right
+				u32 button1 : 1;
+				u32 button2 : 1;
+				u32 button3 : 1;
+				u32 button4 : 1;
+				u32 button5 : 1;
+				u32 button6 : 1;
+				u32 button7 : 1;
+				u32 button8 : 1;
+				u32 button9 : 1;
+				u32 button10 : 1;
+				u32 : 12;
+
+				u8 throttle; // 00=Pressed, ff=Released
+				u8 brake; // 00=Pressed, ff=Released
+				u8 vendor;
+			} momo_racing;
+
+			// MOMO Force, before CMD_RAW_MODE
+			struct
+			{
+				u32 steering : 10; // 000=Left, 3ff=Right
+				u32 button1 : 1;
+				u32 button2 : 1;
+				u32 button3 : 1;
+				u32 button4 : 1;
+				u32 button5 : 1;
+				u32 button6 : 1;
+				u32 button7 : 1;
+				u32 button8 : 1;
+				u32 : 14;
+
+				u8 throttle; // 00=Pressed, ff=Released
+				u8 brake; // 00=Pressed, ff=Released, the other way round after CMD_RAW_MODE
+				u8 calibrated : 6;
+				u8 : 2;
+			} momo_force;
+
+			// MOMO Force, after CMD_RAW_MODE. The buttons and pedals are the same.
+			struct
+			{
+				u8 steering; // 00=Left, 80=Mid, ff=Right
+				u8 steering_low : 2;
+				u8 : 6;
+			} momo_force_raw;
+
+			SideWinderInputReport sidewinder;
 		};
 		#pragma pack(pop)
 
@@ -193,6 +249,9 @@ namespace usb_pad
 		std::string mFFdevName;
 		std::unique_ptr<FFDevice> mFFdev;
 		ff_state mFFstate{};
+
+		SideWinderForceFeedback sidewinder_ff;
+		bool momo_raw_mode = false;
 	};
 
 /**
@@ -273,6 +332,40 @@ namespace usb_pad
 		/* iProduct            */ 0x02, //actual is 0x20
 		/* iSerialNumber       */ 0x00, //(0)
 		/* bNumConfigurations  */ 0x01, //(1)
+	};
+
+	static const uint8_t momo_racing_dev_descriptor[] = {
+		/* bLength             */ 0x12,
+		/* bDescriptorType     */ 0x01,
+		/* bcdUSB              */ WBVAL(0x0100),
+		/* bDeviceClass        */ 0x00,
+		/* bDeviceSubClass     */ 0x00,
+		/* bDeviceProtocol     */ 0x00,
+		/* bMaxPacketSize0     */ 0x08,
+		/* idVendor            */ WBVAL(0x046d),
+		/* idProduct           */ WBVAL(0xca03),
+		/* bcdDevice           */ WBVAL(0x0000),
+		/* iManufacturer       */ 0x01,
+		/* iProduct            */ 0x02,
+		/* iSerialNumber       */ 0x00,
+		/* bNumConfigurations  */ 0x01,
+	};
+
+	static const uint8_t momo_force_dev_descriptor[] = {
+		/* bLength             */ 0x12,
+		/* bDescriptorType     */ 0x01,
+		/* bcdUSB              */ WBVAL(0x0100),
+		/* bDeviceClass        */ 0x00,
+		/* bDeviceSubClass     */ 0x00,
+		/* bDeviceProtocol     */ 0x00,
+		/* bMaxPacketSize0     */ 0x08,
+		/* idVendor            */ WBVAL(0x046d),
+		/* idProduct           */ WBVAL(0xc295),
+		/* bcdDevice           */ WBVAL(0x0000),
+		/* iManufacturer       */ 0x01,
+		/* iProduct            */ 0x02,
+		/* iSerialNumber       */ 0x00,
+		/* bNumConfigurations  */ 0x01,
 	};
 
 	//https://lkml.org/lkml/2011/5/28/140
@@ -481,6 +574,52 @@ namespace usb_pad
 		0x81, 0x02,       /* Input (Variable), */
 		0x06, 0x00, 0xFF, /* Usage Page (FF00h), */
 		0x75, 0x0E,       /* Report Size (14), */
+		0x95, 0x01,       /* Report Count (1), */
+		0x26, 0xFF, 0x00, /* Logical Maximum (255), */
+		0x46, 0xFF, 0x00, /* Physical Maximum (255), */
+		0x09, 0x00,       /* Usage (00h), */
+		0x81, 0x02,       /* Input (Variable), */
+		0x05, 0x01,       /* Usage Page (Desktop), */
+		0x75, 0x08,       /* Report Size (8), */
+		0x09, 0x31,       /* Usage (Y), */
+		0x81, 0x02,       /* Input (Variable), */
+		0x09, 0x32,       /* Usage (Z), */
+		0x81, 0x02,       /* Input (Variable), */
+		0x06, 0x00, 0xFF, /* Usage Page (FF00h), */
+		0x09, 0x01,       /* Usage (01h), */
+		0x81, 0x02,       /* Input (Variable), */
+		0xC0,             /* End Collection, */
+		0xA1, 0x02,       /* Collection (Logical), */
+		0x09, 0x02,       /* Usage (02h), */
+		0x95, 0x07,       /* Report Count (7), */
+		0x91, 0x02,       /* Output (Variable), */
+		0xC0,             /* End Collection, */
+		0xC0              /* End Collection */
+	};
+
+	static const uint8_t pad_momo_racing_hid_report_descriptor[] = {
+		0x05, 0x01,       /* Usage Page (Desktop), */
+		0x09, 0x04,       /* Usage (Joystik), */
+		0xA1, 0x01,       /* Collection (Application), */
+		0xA1, 0x02,       /* Collection (Logical), */
+		0x95, 0x01,       /* Report Count (1), */
+		0x75, 0x0A,       /* Report Size (10), */
+		0x14,             /* Logical Minimum (0), */
+		0x26, 0xFF, 0x03, /* Logical Maximum (1023), */
+		0x35, 0x00,       /* Physical Minimum (0), */
+		0x46, 0xFF, 0x03, /* Physical Maximum (1023), */
+		0x09, 0x30,       /* Usage (X), */
+		0x81, 0x02,       /* Input (Variable), */
+		0x95, 0x0A,       /* Report Count (10), */
+		0x75, 0x01,       /* Report Size (1), */
+		0x25, 0x01,       /* Logical Maximum (1), */
+		0x45, 0x01,       /* Physical Maximum (1), */
+		0x05, 0x09,       /* Usage Page (Button), */
+		0x19, 0x01,       /* Usage Minimum (01h), */
+		0x29, 0x0A,       /* Usage Maximum (0Ah), */
+		0x81, 0x02,       /* Input (Variable), */
+		0x06, 0x00, 0xFF, /* Usage Page (FF00h), */
+		0x75, 0x0C,       /* Report Size (12), */
 		0x95, 0x01,       /* Report Count (1), */
 		0x26, 0xFF, 0x00, /* Logical Maximum (255), */
 		0x46, 0xFF, 0x00, /* Physical Maximum (255), */
@@ -725,6 +864,100 @@ namespace usb_pad
 		1,                                                           // Number of class descriptors, see usbcfg.h
 		USB_DT_REPORT,                                               // Report descriptor type
 		DESC_CONFIG_WORD(sizeof(pad_gtforce_hid_report_descriptor)), // Size of the report descriptor
+
+		/* Endpoint Descriptor */
+		USB_ENDPOINT_DESC_SIZE,
+		USB_ENDPOINT_DESCRIPTOR_TYPE, //Endpoint Descriptor
+		USB_ENDPOINT_IN(1),           //EndpointAddress
+		USB_ENDPOINT_TYPE_INTERRUPT,  //Attributes
+		DESC_CONFIG_WORD(USB_PSIZE),  //size
+		0x0A,                         //Interval
+
+		/* Endpoint Descriptor */
+		USB_ENDPOINT_DESC_SIZE,
+		USB_ENDPOINT_DESCRIPTOR_TYPE, //Endpoint Descriptor
+		USB_ENDPOINT_OUT(2),          //EndpointAddress
+		USB_ENDPOINT_TYPE_INTERRUPT,  //Attributes
+		DESC_CONFIG_WORD(USB_PSIZE),  //size
+		0x0A,                         //Interval
+	};
+
+	static const uint8_t momo_racing_config_descriptor[] = {
+		USB_CONFIGURATION_DESC_SIZE,       /* bLength */
+		USB_CONFIGURATION_DESCRIPTOR_TYPE, /* bDescriptorType */
+		WBVAL(41),                         /* wTotalLength */
+		0x01,                              /* bNumInterfaces */
+		0x01,                              /* bConfigurationValue */
+		0x00,                              /* iConfiguration */
+		0xc0,                              /* bmAttributes */
+		USB_CONFIG_POWER_MA(80),           /* bMaxPower */
+
+		/* Interface Descriptor */
+		USB_INTERFACE_DESC_SIZE, // Size of this descriptor in bytes
+		USB_DT_INTERFACE,        // INTERFACE descriptor type
+		0,                       // Interface Number
+		0,                       // Alternate Setting Number
+		2,                       // Number of endpoints in this intf
+		USB_CLASS_HID,           // Class code
+		0,                       // Subclass code
+		0,                       // Protocol code
+		0,                       // Interface string index
+
+		/* HID Class-Specific Descriptor */
+		0x09,                                                        // Size of this descriptor in bytes
+		USB_DT_HID,                                                  // HID descriptor type
+		DESC_CONFIG_WORD(0x0100),                                    // HID Spec Release Number in BCD format (1.11)
+		0x21,                                                        // Country Code (0x00 for Not supported, 0x21 for US)
+		1,                                                           // Number of class descriptors, see usbcfg.h
+		USB_DT_REPORT,                                               // Report descriptor type
+		DESC_CONFIG_WORD(sizeof(pad_momo_racing_hid_report_descriptor)), // Size of the report descriptor
+
+		/* Endpoint Descriptor */
+		USB_ENDPOINT_DESC_SIZE,
+		USB_ENDPOINT_DESCRIPTOR_TYPE, //Endpoint Descriptor
+		USB_ENDPOINT_IN(1),           //EndpointAddress
+		USB_ENDPOINT_TYPE_INTERRUPT,  //Attributes
+		DESC_CONFIG_WORD(USB_PSIZE),  //size
+		0x0A,                         //Interval
+
+		/* Endpoint Descriptor */
+		USB_ENDPOINT_DESC_SIZE,
+		USB_ENDPOINT_DESCRIPTOR_TYPE, //Endpoint Descriptor
+		USB_ENDPOINT_OUT(2),          //EndpointAddress
+		USB_ENDPOINT_TYPE_INTERRUPT,  //Attributes
+		DESC_CONFIG_WORD(USB_PSIZE),  //size
+		0x0A,                         //Interval
+	};
+
+	static const uint8_t momo_force_config_descriptor[] = {
+		USB_CONFIGURATION_DESC_SIZE,       /* bLength */
+		USB_CONFIGURATION_DESCRIPTOR_TYPE, /* bDescriptorType */
+		WBVAL(41),                         /* wTotalLength */
+		0x01,                              /* bNumInterfaces */
+		0x01,                              /* bConfigurationValue */
+		0x00,                              /* iConfiguration */
+		0xc0,                              /* bmAttributes */
+		USB_CONFIG_POWER_MA(80),           /* bMaxPower */
+
+		/* Interface Descriptor */
+		USB_INTERFACE_DESC_SIZE, // Size of this descriptor in bytes
+		USB_DT_INTERFACE,        // INTERFACE descriptor type
+		0,                       // Interface Number
+		0,                       // Alternate Setting Number
+		2,                       // Number of endpoints in this intf
+		USB_CLASS_HID,           // Class code
+		0,                       // Subclass code
+		0,                       // Protocol code
+		0,                       // Interface string index
+
+		/* HID Class-Specific Descriptor */
+		0x09,                                                        // Size of this descriptor in bytes
+		USB_DT_HID,                                                  // HID descriptor type
+		DESC_CONFIG_WORD(0x0100),                                    // HID Spec Release Number in BCD format (1.11)
+		0x21,                                                        // Country Code (0x00 for Not supported, 0x21 for US)
+		1,                                                           // Number of class descriptors, see usbcfg.h
+		USB_DT_REPORT,                                               // Report descriptor type
+		DESC_CONFIG_WORD(sizeof(pad_momo_hid_report_descriptor)), // Size of the report descriptor
 
 		/* Endpoint Descriptor */
 		USB_ENDPOINT_DESC_SIZE,
