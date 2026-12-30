@@ -8,6 +8,7 @@
 #include "SIO/Pad/PadGuitar.h"
 #include "SIO/Pad/PadIMode.h"
 #include "SIO/Pad/PadJogcon.h"
+#include "SIO/Pad/PadLightgun.h"
 #include "SIO/Pad/PadNegcon.h"
 #include "SIO/Pad/PadPopn.h"
 #include "SIO/Pad/PadNotConnected.h"
@@ -145,6 +146,7 @@ void Pad::LoadConfig(const SettingsInterface& si)
 		const int invert_r = si.GetIntValue(section.c_str(), "InvertR", 0);
 		pad->SetAnalogInvertL((invert_l & 1) != 0, (invert_l & 2) != 0);
 		pad->SetAnalogInvertR((invert_r & 1) != 0, (invert_r & 2) != 0);
+		pad->LoadSettings(si, section.c_str());
 		LoadMacroButtonConfig(si, i, ci, section);
 	}
 
@@ -278,6 +280,8 @@ static const Pad::ControllerInfo* s_controller_info[] = {
 	&PadNegcon::ControllerInfo,
 	&PadPopn::ControllerInfo,
 	&PadIMode::ControllerInfo,
+	&PadGunCon::ControllerInfo,
+	&PadHyperBlaster::ControllerInfo,
 };
 
 const Pad::ControllerInfo* Pad::GetControllerInfo(Pad::ControllerType type)
@@ -529,6 +533,12 @@ PadBase* Pad::CreatePad(u8 unifiedSlot, ControllerType controllerType, size_t ej
 			break;
 		case ControllerType::IMode:
 			s_controllers[unifiedSlot] = std::make_unique<PadIMode>(unifiedSlot);
+			break;
+		case ControllerType::GunCon:
+			s_controllers[unifiedSlot] = std::make_unique<PadGunCon>(unifiedSlot, ejectTicks);
+			break;
+		case ControllerType::HyperBlaster:
+			s_controllers[unifiedSlot] = std::make_unique<PadHyperBlaster>(unifiedSlot, ejectTicks);
 			break;
 		default:
 			s_controllers[unifiedSlot] = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);

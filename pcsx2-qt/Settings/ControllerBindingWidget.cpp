@@ -148,6 +148,10 @@ void ControllerBindingWidget::onTypeChanged()
 	{
 		m_bindings_widget = new IModeSettingsWidget(this);
 	}
+	else if (cinfo->type == Pad::ControllerType::GunCon || cinfo->type == Pad::ControllerType::HyperBlaster)
+	{
+		m_bindings_widget = new ControllerBindingWidget_Lightgun(this);
+	}
 	else
 	{
 		m_bindings_widget = new ControllerBindingWidget_Base(this);
@@ -996,6 +1000,53 @@ QIcon ControllerBindingWidget_Negcon::getIcon() const
 ControllerBindingWidget_Base* ControllerBindingWidget_Negcon::createInstance(ControllerBindingWidget* parent)
 {
 	return new ControllerBindingWidget_Negcon(parent);
+}
+
+ControllerBindingWidget_Lightgun::ControllerBindingWidget_Lightgun(ControllerBindingWidget* parent)
+	: ControllerBindingWidget_Base(parent)
+{
+	QGroupBox* const buttons = new QGroupBox(tr("Buttons"), this);
+	QGroupBox* const aiming = new QGroupBox(tr("Aiming with a Controller"), this);
+	QGridLayout* const button_layout = new QGridLayout(buttons);
+	QGridLayout* const aiming_layout = new QGridLayout(aiming);
+
+	QLabel* const hint = new QLabel(tr("The gun aims with the mouse, unless the relative directions are bound."), aiming);
+	hint->setWordWrap(true);
+	aiming_layout->addWidget(hint, 0, 0, 1, 2);
+
+	int button_count = 0;
+	int direction_count = 0;
+	for (const InputBindingInfo& bi : Pad::GetControllerInfo(getControllerType())->bindings)
+	{
+		const bool is_button = (bi.bind_type == InputBindingInfo::Type::Button);
+		QGroupBox* const box = new QGroupBox(qApp->translate("Pad", bi.display_name), is_button ? buttons : aiming);
+		InputBindingWidget* const widget = new InputBindingWidget(box);
+		widget->setObjectName(QString::fromUtf8(bi.name));
+		(new QVBoxLayout(box))->addWidget(widget);
+		if (is_button)
+		{
+			button_layout->addWidget(box, button_count / 2, button_count % 2);
+			button_count++;
+		}
+		else
+		{
+			aiming_layout->addWidget(box, 1 + direction_count / 2, direction_count % 2);
+			direction_count++;
+		}
+	}
+
+	QGridLayout* const layout = new QGridLayout(this);
+	layout->addWidget(buttons, 0, 0);
+	layout->addWidget(aiming, 0, 1);
+	layout->setRowStretch(1, 1);
+	initBindingWidgets();
+}
+
+ControllerBindingWidget_Lightgun::~ControllerBindingWidget_Lightgun() = default;
+
+QIcon ControllerBindingWidget_Lightgun::getIcon() const
+{
+	return QIcon::fromTheme("guncon2-line");
 }
 
 ControllerBindingWidget_Popn::ControllerBindingWidget_Popn(ControllerBindingWidget* parent)

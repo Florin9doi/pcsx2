@@ -530,6 +530,7 @@ set(pcsx2PADSources
 	SIO/Pad/PadGuitar.cpp
 	SIO/Pad/PadIMode.cpp
 	SIO/Pad/PadJogcon.cpp
+	SIO/Pad/PadLightgun.cpp
 	SIO/Pad/PadNegcon.cpp
 	SIO/Pad/PadPopn.cpp
 	SIO/Pad/PadNotConnected.cpp
@@ -546,6 +547,7 @@ set(pcsx2PADHeaders
 	SIO/Pad/PadGuitar.h
 	SIO/Pad/PadIMode.h
 	SIO/Pad/PadJogcon.h
+	SIO/Pad/PadLightgun.h
 	SIO/Pad/PadNegcon.h
 	SIO/Pad/PadPopn.h
 	SIO/Pad/PadNotConnected.h

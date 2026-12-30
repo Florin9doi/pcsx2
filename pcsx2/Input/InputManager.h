@@ -170,9 +170,10 @@ namespace InputManager
 	static constexpr u32 MAX_POINTER_DEVICES = 1;
 	static constexpr u32 MAX_POINTER_BUTTONS = 3;
 
-	/// Maximum number of software cursors. We allocate an extra two for USB devices with
-	/// positioning data from the controller instead of a mouse.
-	static constexpr u32 MAX_SOFTWARE_CURSORS = MAX_POINTER_BUTTONS + 2;
+	/// Maximum number of software cursors. After the ones of the mice there is one for each USB port and controller port,
+	/// for devices with positioning data from the controller instead of a mouse.
+	static constexpr u32 FIRST_PAD_SOFTWARE_CURSOR = MAX_POINTER_DEVICES + Pcsx2Config::USBOptions::NUM_PORTS;
+	static constexpr u32 MAX_SOFTWARE_CURSORS = FIRST_PAD_SOFTWARE_CURSOR + Pcsx2Config::PadOptions::NUM_PORTS;
 
 	/// Returns a pointer to the external input source class, if present.
 	InputSource* GetInputSourceInterface(InputSourceType type);

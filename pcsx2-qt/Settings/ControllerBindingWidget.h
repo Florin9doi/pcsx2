@@ -234,6 +234,18 @@ private:
 	Ui::ControllerBindingWidget_Negcon m_ui;
 };
 
+/// Both light guns of the controller port. The widgets are created from the list of bindings.
+class ControllerBindingWidget_Lightgun final : public ControllerBindingWidget_Base
+{
+	Q_OBJECT
+
+public:
+	ControllerBindingWidget_Lightgun(ControllerBindingWidget* parent);
+	~ControllerBindingWidget_Lightgun();
+
+	QIcon getIcon() const override;
+};
+
 class ControllerBindingWidget_Popn final : public ControllerBindingWidget_Base
 {
 	Q_OBJECT

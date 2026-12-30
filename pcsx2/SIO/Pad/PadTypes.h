@@ -69,6 +69,8 @@ namespace Pad
 		Popn,
 		Python2,
 		IMode,
+		GunCon,
+		HyperBlaster,
 		Count
 	};
 

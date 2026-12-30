@@ -9,6 +9,8 @@
 
 #include <array>
 
+class SettingsInterface;
+
 class PadBase
 {
 public:
@@ -60,7 +62,13 @@ public: // Public members
 	virtual bool IsAnalogLightEnabled() const = 0;
 	virtual bool IsAnalogLocked() const = 0;
 
+	/// Loads settings which only exist for this type of controller.
+	virtual void LoadSettings(const SettingsInterface& si, const char* section) {}
+
 	virtual bool Freeze(StateWrapper& sw);
 
 	virtual u8 SendCommandByte(u8 commandByte) = 0;
+
+	/// Returns true if the controller stopped answering because it doesn't know the command. The SIO2 reports a timeout then.
+	virtual bool IsCommandRejected() const { return false; }
 };

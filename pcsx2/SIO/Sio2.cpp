@@ -215,6 +215,10 @@ void Sio2::Pad()
 		}
 	}
 
+	// Games find out this way that a controller has no configuration mode.
+	if (!pad->ejectTicks && pad->IsCommandRejected())
+		this->CmdStat |= port ? CmdStat::PORT_2_MISSING : CmdStat::PORT_1_MISSING;
+
 	// If the pad is "ejected", then decrement one tick.
 	// This needs to happen AFTER anything else which might
 	// consider if the pad is "ejected"!

@@ -14,6 +14,7 @@
 #include "IopHw.h"
 #include "IopDma.h"
 #include "CDVD/CDVD.h"
+#include "SIO/Pad/PadLightgun.h"
 
 #include <math.h>
 
@@ -395,6 +396,8 @@ static void _psxCheckEndGate(int i)
 
 void psxHBlankStart()
 {
+	PadHyperBlaster::HBlankStart();
+
 	// AlternateSource/scanline counters for Gates 1 and 3.
 	// We count them here so that they stay nicely synced with the EE's hsync.
 	if ((psxCounters[1].rate == PSXHBLANK) && psxRcntCanCount(1))
@@ -452,6 +455,8 @@ void psxVBlankEnd()
 
 	_rcntSet(1);
 	_rcntSet(3);
+
+	PadHyperBlaster::VBlankEnd();
 }
 
 void psxRcntUpdate()
