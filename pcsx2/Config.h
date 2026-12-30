@@ -152,6 +152,17 @@ enum class GenericInputBinding : u8
 	SmallMotor, // High frequency vibration.
 	LargeMotor, // Low frequency vibration.
 
+	// Orientation and acceleration of controllers with motion sensors.
+	MotionYawLeft,
+	MotionYawRight,
+	MotionPitchUp,
+	MotionPitchDown,
+	MotionRollLeft,
+	MotionRollRight,
+	MotionAccelRight, // These are full axes, for a controller which lies flat. They include the gravity.
+	MotionAccelForward,
+	MotionAccelUp,
+
 	Count,
 };
 

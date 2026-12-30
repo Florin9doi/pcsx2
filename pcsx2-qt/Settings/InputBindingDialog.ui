@@ -140,6 +140,13 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="addMotionSensor">
+       <property name="text">
+        <string>Add Motion Sensor</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="removeBinding">
        <property name="text">
         <string>Remove Binding</string>

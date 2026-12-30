@@ -10,10 +10,12 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QWheelEvent>
+#include <QtWidgets/QMenu>
 
 #include "fmt/format.h"
 
 #include <bit>
+#include <span>
 
 InputBindingDialog::InputBindingDialog(SettingsInterface* sif, InputBindingInfo::Type bind_type, std::string section_name,
 	std::string key_name, std::vector<std::string> bindings_settings, std::vector<std::string> bindings_ui, QWidget* parent)
@@ -36,6 +38,13 @@ InputBindingDialog::InputBindingDialog(SettingsInterface* sif, InputBindingInfo:
 	connect(g_emu_thread, &EmuThread::onInputDeviceConnected, this, &InputBindingDialog::onInputDeviceConnected);
 	connect(g_emu_thread, &EmuThread::onInputDeviceDisconnected, this, &InputBindingDialog::onInputDeviceDisconnected);
 	updateList();
+
+	// The sensors always move a bit, so they can't be bound by listening for them.
+	QMenu* sensor_menu = new QMenu(m_ui.addMotionSensor);
+	connect(sensor_menu, &QMenu::aboutToShow, this, &InputBindingDialog::onMotionSensorMenuAboutToShow);
+	m_ui.addMotionSensor->setMenu(sensor_menu);
+	m_ui.addMotionSensor->setVisible(bind_type == InputBindingInfo::Type::Button || bind_type == InputBindingInfo::Type::Axis ||
+									 bind_type == InputBindingInfo::Type::HalfAxis);
 
 	// Only show the sensitivity controls for binds where it's applicable.
 	if (bind_type == InputBindingInfo::Type::Button || bind_type == InputBindingInfo::Type::Axis ||
@@ -176,6 +185,7 @@ void InputBindingDialog::startListeningForInput(u32 timeout_in_seconds)
 	m_input_listen_remaining_seconds = timeout_in_seconds;
 	m_ui.status->setText(tr("Push Button/Axis... [%1]").arg(m_input_listen_remaining_seconds));
 	m_ui.addBinding->setEnabled(false);
+	m_ui.addMotionSensor->setEnabled(false);
 	m_ui.removeBinding->setEnabled(false);
 	m_ui.clearBindings->setEnabled(false);
 	m_ui.buttonBox->setEnabled(false);
@@ -191,6 +201,7 @@ void InputBindingDialog::stopListeningForInput()
 {
 	m_ui.status->clear();
 	m_ui.addBinding->setEnabled(true);
+	m_ui.addMotionSensor->setEnabled(true);
 	m_ui.removeBinding->setEnabled(true);
 	m_ui.clearBindings->setEnabled(true);
 	m_ui.buttonBox->setEnabled(true);
@@ -210,13 +221,18 @@ void InputBindingDialog::addNewBinding()
 	if (m_new_bindings.empty())
 		return;
 
-	const std::string new_binding(InputManager::ConvertInputBindingKeysToString(m_bind_type, m_new_bindings.data(), m_new_bindings.size()));
+	addBinding(m_new_bindings.data(), m_new_bindings.size());
+}
+
+void InputBindingDialog::addBinding(const InputBindingKey* keys, size_t num_keys)
+{
+	const std::string new_binding(InputManager::ConvertInputBindingKeysToString(m_bind_type, keys, num_keys));
 	if (!new_binding.empty())
 	{
 		if (std::find(m_bindings_settings.begin(), m_bindings_settings.end(), new_binding) != m_bindings_settings.end())
 			return;
 
-		m_bindings_settings.push_back(std::move(new_binding));
+		m_bindings_settings.push_back(new_binding);
 
 		SmallString new_binding_temp{std::string_view{new_binding}};
 		InputManager::PrettifyInputBinding(new_binding_temp, false);
@@ -234,6 +250,31 @@ void InputBindingDialog::onAddBindingButtonClicked()
 		stopListeningForInput();
 
 	startListeningForInput(TIMEOUT_FOR_BINDING);
+}
+
+void InputBindingDialog::onMotionSensorMenuAboutToShow()
+{
+	QMenu* menu = m_ui.addMotionSensor->menu();
+	menu->clear();
+
+	for (InputBindingKey key : InputManager::EnumerateSensorAxes())
+	{
+		// A full axis needs the whole range, everything else one direction.
+		static constexpr InputModifier full[] = {InputModifier::FullAxis};
+		static constexpr InputModifier directions[] = {InputModifier::Negate, InputModifier::None};
+		const std::span<const InputModifier> modifiers =
+			(m_bind_type == InputBindingInfo::Type::Axis) ? std::span<const InputModifier>(full) : std::span<const InputModifier>(directions);
+		for (const InputModifier modifier : modifiers)
+		{
+			key.modifier = modifier;
+			SmallString name{std::string_view{InputManager::ConvertInputBindingKeyToString(m_bind_type, key)}};
+			InputManager::PrettifyInputBinding(name, false);
+			connect(menu->addAction(QString::fromUtf8(name.c_str())), &QAction::triggered, this, [this, key]() { addBinding(&key, 1); });
+		}
+	}
+
+	if (menu->isEmpty())
+		menu->addAction(tr("No controller with motion sensors is connected"))->setEnabled(false);
 }
 
 void InputBindingDialog::onRemoveBindingButtonClicked()

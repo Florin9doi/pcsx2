@@ -2535,6 +2535,9 @@
     <ClInclude Include="Input\InputSource.h">
       <Filter>Misc\Input</Filter>
     </ClInclude>
+    <ClInclude Include="Input\MotionFusion.h">
+      <Filter>Misc\Input</Filter>
+    </ClInclude>
     <ClInclude Include="Input\SDLInputSource.h">
       <Filter>Misc\Input</Filter>
     </ClInclude>

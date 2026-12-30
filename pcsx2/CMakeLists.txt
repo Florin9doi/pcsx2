@@ -1006,6 +1006,7 @@ set(pcsx2InputSources
 set(pcsx2InputHeaders
 	Input/InputManager.h
 	Input/InputSource.h
+	Input/MotionFusion.h
 	Input/SDLInputSource.h
 )
 

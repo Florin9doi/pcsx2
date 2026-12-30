@@ -39,6 +39,9 @@ public:
 	/// Enumerates available vibration motors at the time of call.
 	virtual std::vector<InputBindingKey> EnumerateMotors() = 0;
 
+	/// Enumerates the axes of the motion sensors at the time of call.
+	virtual std::vector<InputBindingKey> EnumerateSensorAxes() { return {}; }
+
 	/// Retrieves bindings that match the generic bindings for the specified device.
 	/// Returns false if it's not one of our devices.
 	virtual bool GetGenericBindingMapping(const std::string_view device, InputManager::GenericInputBindingMapping* mapping) = 0;

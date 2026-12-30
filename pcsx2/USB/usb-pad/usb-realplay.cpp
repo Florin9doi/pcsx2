@@ -196,10 +196,33 @@ namespace usb_pad
 		0xC0,             // End Collection
 	};
 
+	// The binding is a full axis with 0.5 in the center.
+	static constexpr float ACCEL_RANGE = InputManager::SENSOR_ACCEL_RANGE;
+
+	static u16 GetRawAccel(const RealPlayState* s, u32 axis, bool invert)
+	{
+		// From the games: Golf divides by 300 to get g, the others by 32.8 to get m/s^2.
+		const float counts_per_g = (s->type == REALPLAY_GOLF) ? 300.0f : (32.8f * 9.80665f);
+		float accel = s->accel[axis];
+		if (s->type == REALPLAY_RACING)
+		{
+			// The game calculates the steering angle from X and Y, and wants the wheel upright. A gamepad is held at any angle
+			// between flat and upright instead, so the gravity can be on both Y and Z.
+			if (axis == 1)
+				accel = std::hypot(s->accel[1], s->accel[2]);
+			else if (axis == 2)
+				accel = 0.0f;
+		}
+		const float value = accel * counts_per_g;
+		return static_cast<u16>(std::clamp<long>(2048 + std::lroundf(invert ? -value : value), 0, 4095));
+	}
+
 	RealPlayState::RealPlayState(u32 port_, u32 type_)
 		: port(port_)
 		, type(type_)
 	{
+		// Without a binding it lies still, with the buttons up.
+		accel[2] = 1.0f;
 	}
 
 	RealPlayState::~RealPlayState() = default;
@@ -247,6 +270,9 @@ namespace usb_pad
 				{
 					pxAssert(p->buffer_size >= sizeof(s->data));
 
+					s->data.acc_x = GetRawAccel(s, 0, s->invert_x_axis);
+					s->data.acc_y = GetRawAccel(s, 1, s->invert_y_axis);
+					s->data.acc_z = GetRawAccel(s, 2, s->invert_z_axis);
 					std::memcpy(p->buffer_ptr, &s->data, sizeof(s->data));
 
 					// simulate a slight move to avoid a game "protection" : controller disconnected
@@ -372,7 +398,12 @@ namespace usb_pad
 			case CID_RP_GREEN:      return s->data.btn_green;
 			case CID_RP_YELLOW:     return s->data.btn_yellow;
 			case CID_RP_BLUE:       return s->data.btn_blue;
-			default: 				return 0.0f;
+			case CID_RP_ACC_X:
+			case CID_RP_ACC_Y:
+			case CID_RP_ACC_Z:
+				return s->accel[bind_index - CID_RP_ACC_X] / ACCEL_RANGE * 0.5f + 0.5f;
+			default:
+				return 0.0f;
 		}
 	}
 
@@ -406,16 +437,9 @@ namespace usb_pad
 				s->data.btn_blue = (value >= 0.5f);
 				break;
 			case CID_RP_ACC_X:
-				s->data.acc_x = static_cast<u16>(std::clamp<long>(std::lroundf(value * 4095.f), 0, 4095));
-				s->data.acc_x = s->invert_x_axis ? 4095 - s->data.acc_x : s->data.acc_x;
-				break;
 			case CID_RP_ACC_Y:
-				s->data.acc_y = static_cast<u16>(std::clamp<long>(std::lroundf(value * 4095.f), 0, 4095));
-				s->data.acc_y = s->invert_x_axis ? 4095 - s->data.acc_y : s->data.acc_y;
-				break;
 			case CID_RP_ACC_Z:
-				s->data.acc_z = static_cast<u16>(std::clamp<long>(std::lroundf(value * 4095.f), 0, 4095));
-				s->data.acc_z = s->invert_x_axis ? 4095 - s->data.acc_z : s->data.acc_z;
+				s->accel[bind_index - CID_RP_ACC_X] = (value * 2.0f - 1.0f) * ACCEL_RANGE;
 				break;
 			default:
 				break;
@@ -452,9 +476,9 @@ namespace usb_pad
 			{"Green", TRANSLATE_NOOP("USB", "Green"), nullptr, InputBindingInfo::Type::Button, CID_RP_GREEN, GenericInputBinding::Cross},
 			{"Yellow", TRANSLATE_NOOP("USB", "Yellow"), nullptr, InputBindingInfo::Type::Button, CID_RP_YELLOW, GenericInputBinding::Square},
 			{"Blue", TRANSLATE_NOOP("USB", "Blue"), nullptr, InputBindingInfo::Type::Button, CID_RP_BLUE, GenericInputBinding::Circle},
-			{"AccelX", TRANSLATE_NOOP("USB", "Accel X"), nullptr, InputBindingInfo::Type::Axis, CID_RP_ACC_X, GenericInputBinding::Unknown},
-			{"AccelY", TRANSLATE_NOOP("USB", "Accel Y"), nullptr, InputBindingInfo::Type::Axis, CID_RP_ACC_Y, GenericInputBinding::Unknown},
-			{"AccelZ", TRANSLATE_NOOP("USB", "Accel Z"), nullptr, InputBindingInfo::Type::Axis, CID_RP_ACC_Z, GenericInputBinding::Unknown},
+			{"AccelX", TRANSLATE_NOOP("USB", "Accel X"), nullptr, InputBindingInfo::Type::Axis, CID_RP_ACC_X, GenericInputBinding::MotionAccelRight},
+			{"AccelY", TRANSLATE_NOOP("USB", "Accel Y"), nullptr, InputBindingInfo::Type::Axis, CID_RP_ACC_Y, GenericInputBinding::MotionAccelForward},
+			{"AccelZ", TRANSLATE_NOOP("USB", "Accel Z"), nullptr, InputBindingInfo::Type::Axis, CID_RP_ACC_Z, GenericInputBinding::MotionAccelUp},
 		};
 
 		return bindings;

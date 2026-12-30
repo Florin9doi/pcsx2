@@ -45,6 +45,7 @@ namespace usb_pad
 		u32 port = 0;
 		u32 type = 0;
 		u8 state = 0;
+		float accel[3] = {}; // in multiples of the gravity
 
 		// Settings
 		bool invert_x_axis = false;
@@ -54,9 +55,10 @@ namespace usb_pad
 		#pragma pack(push, 1)
 		struct
 		{
-			u16 acc_x;
-			u16 acc_y;
-			u16 acc_z;
+			// 12 bits, 2048 is 0. The gravity counts as an acceleration upwards.
+			u16 acc_x; // to the right
+			u16 acc_y; // away from the player, or to the top of the upright steering wheel
+			u16 acc_z; // out of the side with the buttons
 
 			u32 : 32;
 			u32 : 32;

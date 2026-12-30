@@ -4,10 +4,12 @@
 #pragma once
 
 #include "Input/InputSource.h"
+#include "Input/MotionFusion.h"
 
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <mutex>
 #include <vector>
@@ -31,6 +33,7 @@ public:
 	void PollEvents() override;
 	std::vector<std::pair<std::string, std::string>> EnumerateDevices() override;
 	std::vector<InputBindingKey> EnumerateMotors() override;
+	std::vector<InputBindingKey> EnumerateSensorAxes() override;
 	bool GetGenericBindingMapping(const std::string_view device, InputManager::GenericInputBindingMapping* mapping) override;
 	InputLayout GetControllerLayout(u32 index) override;
 	void UpdateMotorState(InputBindingKey key, float intensity) override;
@@ -49,6 +52,15 @@ public:
 	static void ResetRGBForAllPlayers(SettingsInterface& si);
 
 private:
+	/// The right sensors are the only ones, except for a pair of Joy-Cons.
+	struct SensorSet
+	{
+		MotionFusion fusion;
+		bool has_accel;
+		bool has_gyro;
+		bool changed; // since the last PollEvents()
+	};
+
 	struct ControllerData
 	{
 		SDL_Haptic* haptic;
@@ -66,6 +78,9 @@ private:
 
 		// Track last hat state so we can send "unpressed" events.
 		std::vector<u8> last_hat_state;
+
+		std::array<SensorSet, 2> sensors; // main (or right), left
+		bool sensors_enabled;
 	};
 
 	using ControllerDataVector = std::vector<ControllerData>;
@@ -86,6 +101,9 @@ private:
 	bool HandleJoystickAxisEvent(const SDL_JoyAxisEvent* ev);
 	bool HandleJoystickButtonEvent(const SDL_JoyButtonEvent* ev);
 	bool HandleJoystickHatEvent(const SDL_JoyHatEvent* ev);
+	bool HandleGamepadSensorEvent(const SDL_GamepadSensorEvent* ev);
+	void EnableRequestedSensors();
+	void SendSensorEvents();
 	void SendRumbleUpdate(ControllerData* cd);
 
 	bool IsControllerSixaxis(const ControllerData& cd);
@@ -100,6 +118,9 @@ private:
 	std::mutex m_controllers_key_mutex;
 
 	std::vector<u32> m_gamepads_needing_migration;
+
+	// One bit for each player whose motion sensors are used by a binding. They stay off otherwise, to save the battery.
+	std::atomic<u32> m_requested_sensors{0};
 
 	std::array<u32, MAX_LED_COLORS> m_led_colors{};
 	std::vector<std::pair<std::string, std::string>> m_sdl_hints;

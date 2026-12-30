@@ -27,6 +27,7 @@ public:
 
 protected Q_SLOTS:
 	void onAddBindingButtonClicked();
+	void onMotionSensorMenuAboutToShow();
 	void onRemoveBindingButtonClicked();
 	void onClearBindingsButtonClicked();
 	void onInputListenTimerTimeout();
@@ -51,6 +52,7 @@ protected:
 
 	bool isListeningForInput() const { return m_input_listen_timer != nullptr; }
 	void addNewBinding();
+	void addBinding(const InputBindingKey* keys, size_t num_keys);
 
 	void updateList();
 	void saveListToSettings();

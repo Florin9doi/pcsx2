@@ -19,6 +19,7 @@
 
 #include <bit>
 #include <cmath>
+#include <numbers>
 #include <VMManager.h>
 
 static constexpr const char* CONTROLLER_DB_FILENAME = "game_controller_db.txt";
@@ -38,6 +39,65 @@ static constexpr const char* s_sdl_axis_names[] = {
 	"Left Y", // SDL_GAMEPAD_AXIS_LEFTY
 	"Right X", // SDL_GAMEPAD_AXIS_RIGHTX
 	"Right Y", // SDL_GAMEPAD_AXIS_RIGHTY
+};
+
+// Motion sensors, see MotionFusion.h for the directions of the axes.
+enum SensorAxis : u32
+{
+	SENSOR_ACCEL_X, // 1.0 is SENSOR_ACCEL_RANGE
+	SENSOR_ACCEL_Y,
+	SENSOR_ACCEL_Z,
+	SENSOR_GYRO_X, // 1.0 is 360 degrees per second
+	SENSOR_GYRO_Y,
+	SENSOR_GYRO_Z,
+	SENSOR_YAW, // 1.0 is 180 degrees
+	SENSOR_PITCH, // 1.0 is 90 degrees
+	SENSOR_ROLL, // 1.0 is 90 degrees
+	NUM_SENSOR_AXES,
+};
+
+struct SensorAxisInfo
+{
+	const char* setting_name;
+	const char* negative_name;
+	const char* positive_name;
+	const char* full_name;
+	GenericInputBinding negative_mapping;
+	GenericInputBinding positive_mapping;
+	GenericInputBinding full_mapping;
+};
+
+static constexpr SensorAxisInfo s_sdl_sensor_axes[NUM_SENSOR_AXES] = {
+	{"AccelX", "Accelerate Left", "Accelerate Right", "Acceleration X",
+		GenericInputBinding::Unknown, GenericInputBinding::Unknown, GenericInputBinding::MotionAccelRight},
+	{"AccelY", "Accelerate Down", "Accelerate Up", "Acceleration Y",
+		GenericInputBinding::Unknown, GenericInputBinding::Unknown, GenericInputBinding::MotionAccelUp},
+	{"AccelZ", "Accelerate Forward", "Accelerate Backward", "Acceleration Z",
+		GenericInputBinding::Unknown, GenericInputBinding::Unknown, GenericInputBinding::MotionAccelForward},
+	{"GyroX", "Pitch Down Speed", "Pitch Up Speed", "Pitch Speed",
+		GenericInputBinding::Unknown, GenericInputBinding::Unknown, GenericInputBinding::Unknown},
+	{"GyroY", "Yaw Right Speed", "Yaw Left Speed", "Yaw Speed",
+		GenericInputBinding::Unknown, GenericInputBinding::Unknown, GenericInputBinding::Unknown},
+	{"GyroZ", "Roll Right Speed", "Roll Left Speed", "Roll Speed",
+		GenericInputBinding::Unknown, GenericInputBinding::Unknown, GenericInputBinding::Unknown},
+	{"Yaw", "Turn Left", "Turn Right", "Yaw",
+		GenericInputBinding::MotionYawLeft, GenericInputBinding::MotionYawRight, GenericInputBinding::Unknown},
+	{"Pitch", "Tilt Down", "Tilt Up", "Pitch",
+		GenericInputBinding::MotionPitchDown, GenericInputBinding::MotionPitchUp, GenericInputBinding::Unknown},
+	{"Roll", "Tilt Left", "Tilt Right", "Roll",
+		GenericInputBinding::MotionRollLeft, GenericInputBinding::MotionRollRight, GenericInputBinding::Unknown},
+};
+
+// Prefix for the axes of the left controller of a pair of Joy-Cons.
+static constexpr std::string_view s_sdl_left_sensor_prefix = "Left";
+
+static constexpr SDL_SensorType s_sdl_accel_types[2][2] = {
+	{SDL_SENSOR_ACCEL, SDL_SENSOR_ACCEL_R},
+	{SDL_SENSOR_ACCEL_L, SDL_SENSOR_ACCEL_L},
+};
+static constexpr SDL_SensorType s_sdl_gyro_types[2][2] = {
+	{SDL_SENSOR_GYRO, SDL_SENSOR_GYRO_R},
+	{SDL_SENSOR_GYRO_L, SDL_SENSOR_GYRO_L},
 };
 
 static constexpr const char* s_sdl_trigger_names[] = {
@@ -792,6 +852,9 @@ void SDLInputSource::PollEvents()
 		else
 			break;
 	}
+
+	EnableRequestedSensors();
+	SendSensorEvents();
 }
 
 std::vector<std::pair<std::string, std::string>> SDLInputSource::EnumerateDevices()
@@ -995,6 +1058,24 @@ std::optional<InputBindingKey> SDLInputSource::ParseKeyString(const std::string_
 				return key;
 			}
 		}
+		const bool left_sensor = axis_name.starts_with(s_sdl_left_sensor_prefix);
+		const std::string_view sensor_name(left_sensor ? axis_name.substr(s_sdl_left_sensor_prefix.size()) : axis_name);
+		for (u32 i = 0; i < NUM_SENSOR_AXES; i++)
+		{
+			const std::string_view name(s_sdl_sensor_axes[i].setting_name);
+			if (sensor_name.starts_with(name) && (sensor_name.size() == name.size() || sensor_name.substr(name.size()) == "~"))
+			{
+				key.source_subtype = InputSubclass::ControllerSensor;
+				key.data = i + (left_sensor ? NUM_SENSOR_AXES : 0);
+				key.modifier = (binding[0] == 'F') ? InputModifier::FullAxis :
+				               (binding[0] == '-') ? InputModifier::Negate :
+				                                     InputModifier::None;
+				key.invert = (sensor_name.size() != name.size());
+				if (key.source_index < 32)
+					m_requested_sensors.fetch_or(1u << key.source_index, std::memory_order_relaxed);
+				return key;
+			}
+		}
 		for (u32 i = 0; i < std::size(s_sdl_axis_setting_names); i++)
 		{
 			if (axis_name == s_sdl_axis_setting_names[i])
@@ -1171,6 +1252,23 @@ TinyString SDLInputSource::ConvertKeyToString(InputBindingKey key, bool display,
 			else
 				ret.format("SDL-{}/Haptic", static_cast<u32>(key.source_index));
 		}
+		else if (key.source_subtype == InputSubclass::ControllerSensor && key.data < NUM_SENSOR_AXES * 2)
+		{
+			const SensorAxisInfo& info = s_sdl_sensor_axes[key.data % NUM_SENSOR_AXES];
+			const std::string_view prefix((key.data >= NUM_SENSOR_AXES) ? s_sdl_left_sensor_prefix : std::string_view());
+			const bool full = (key.modifier == InputModifier::FullAxis);
+			const bool negative = (key.modifier == InputModifier::Negate);
+			if (display)
+			{
+				ret.format("SDL-{} {}{}{}{}", static_cast<u32>(key.source_index), prefix, prefix.empty() ? "" : " Joy-Con ",
+					full ? info.full_name : (negative ? info.negative_name : info.positive_name), key.invert ? "~" : "");
+			}
+			else
+			{
+				ret.format("SDL-{}/{}{}{}{}", static_cast<u32>(key.source_index), full ? "Full" : (negative ? "-" : "+"), prefix,
+					info.setting_name, key.invert ? "~" : "");
+			}
+		}
 	}
 
 	return ret;
@@ -1308,6 +1406,9 @@ bool SDLInputSource::ProcessSDLEvent(const SDL_Event* event)
 
 		case SDL_EVENT_JOYSTICK_HAT_MOTION:
 			return HandleJoystickHatEvent(&event->jhat);
+
+		case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+			return HandleGamepadSensorEvent(&event->gsensor);
 
 		default:
 			return false;
@@ -1511,6 +1612,18 @@ bool SDLInputSource::OpenDevice(SDL_JoystickID index, bool is_gamepad)
 		{
 			SetGamepadRGBLED(gamepad, m_led_colors[player_id]);
 		}
+
+		for (u32 i = 0; i < cd.sensors.size(); i++)
+		{
+			const auto has_sensor = [gamepad](SDL_SensorType type) { return SDL_GamepadHasSensor(gamepad, type); };
+			cd.sensors[i].has_accel = std::ranges::any_of(s_sdl_accel_types[i], has_sensor);
+			cd.sensors[i].has_gyro = std::ranges::any_of(s_sdl_gyro_types[i], has_sensor);
+			if (cd.sensors[i].has_accel || cd.sensors[i].has_gyro)
+			{
+				INFO_LOG("SDLInputSource: Gamepad {} has motion sensors{}:{}{}", player_id, (i == 1) ? " (left Joy-Con)" : "",
+					cd.sensors[i].has_accel ? " accelerometer" : "", cd.sensors[i].has_gyro ? " gyroscope" : "");
+			}
+		}
 	}
 
 	{
@@ -1656,6 +1769,119 @@ bool SDLInputSource::HandleJoystickHatEvent(const SDL_JoyHatEvent* ev)
 	return true;
 }
 
+bool SDLInputSource::HandleGamepadSensorEvent(const SDL_GamepadSensorEvent* ev)
+{
+	auto it = GetControllerDataForJoystickId(ev->which);
+	if (it == m_controllers.end())
+		return false;
+
+	const MotionFusion::Vector data = {ev->data[0], ev->data[1], ev->data[2]};
+	for (u32 i = 0; i < it->sensors.size(); i++)
+	{
+		if (ev->sensor == s_sdl_accel_types[i][0] || ev->sensor == s_sdl_accel_types[i][1])
+			it->sensors[i].fusion.UpdateAccel(data, ev->sensor_timestamp);
+		else if (ev->sensor == s_sdl_gyro_types[i][0] || ev->sensor == s_sdl_gyro_types[i][1])
+			it->sensors[i].fusion.UpdateGyro(data, ev->sensor_timestamp);
+		else
+			continue;
+
+		// They report up to 1000 times per second, so only the newest state is sent, after all events were read.
+		it->sensors[i].changed = true;
+	}
+
+	return true;
+}
+
+void SDLInputSource::EnableRequestedSensors()
+{
+	const u32 requested = m_requested_sensors.load(std::memory_order_relaxed);
+	for (ControllerData& cd : m_controllers)
+	{
+		if (!cd.gamepad || cd.sensors_enabled || cd.player_id >= 32 || !(requested & (1u << cd.player_id)))
+			continue;
+
+		cd.sensors_enabled = true;
+		for (u32 i = 0; i < cd.sensors.size(); i++)
+		{
+			for (const SDL_SensorType type : {s_sdl_accel_types[i][0], s_sdl_accel_types[i][1], s_sdl_gyro_types[i][0], s_sdl_gyro_types[i][1]})
+			{
+				if (SDL_GamepadHasSensor(cd.gamepad, type) && !SDL_SetGamepadSensorEnabled(cd.gamepad, type, true))
+					ERROR_LOG("SDLInputSource: Failed to enable a motion sensor of gamepad {}: {}", cd.player_id, SDL_GetError());
+			}
+		}
+	}
+}
+
+void SDLInputSource::SendSensorEvents()
+{
+	constexpr float pi = std::numbers::pi_v<float>;
+	constexpr float accel_scale = 1.0f / (MotionFusion::STANDARD_GRAVITY * InputManager::SENSOR_ACCEL_RANGE);
+	constexpr float gyro_scale = 1.0f / (2.0f * pi);
+
+	for (size_t index = 0; index < m_controllers.size(); index++)
+	{
+		for (u32 set = 0; set < m_controllers[index].sensors.size(); set++)
+		{
+			SensorSet& sensor = m_controllers[index].sensors[set];
+			if (!sensor.changed)
+				continue;
+			sensor.changed = false;
+
+			std::array<float, NUM_SENSOR_AXES> values = {};
+			for (u32 i = 0; i < 3; i++)
+			{
+				values[SENSOR_ACCEL_X + i] = sensor.fusion.GetAccel()[i] * accel_scale;
+				values[SENSOR_GYRO_X + i] = sensor.fusion.GetGyro()[i] * gyro_scale;
+			}
+			values[SENSOR_YAW] = sensor.fusion.GetYaw() / pi;
+			values[SENSOR_PITCH] = sensor.fusion.GetPitch() / (0.5f * pi);
+			values[SENSOR_ROLL] = sensor.fusion.GetRoll() / (0.5f * pi);
+
+			InputBindingKey key = {};
+			key.source_type = InputSourceType::SDL;
+			key.source_index = static_cast<u32>(m_controllers[index].player_id);
+			key.source_subtype = InputSubclass::ControllerSensor;
+			for (u32 axis = 0; axis < NUM_SENSOR_AXES; axis++)
+			{
+				key.data = set * NUM_SENSOR_AXES + axis;
+				InputManager::InvokeEvents(key, std::clamp(values[axis], -1.0f, 1.0f));
+			}
+		}
+	}
+}
+
+std::vector<InputBindingKey> SDLInputSource::EnumerateSensorAxes()
+{
+	std::vector<InputBindingKey> ret;
+
+	InputBindingKey key = {};
+	key.source_type = InputSourceType::SDL;
+	key.source_subtype = InputSubclass::ControllerSensor;
+
+	std::lock_guard lock(m_controllers_key_mutex);
+	for (const ControllerData& cd : m_controllers)
+	{
+		key.source_index = cd.player_id;
+		for (u32 set = 0; set < cd.sensors.size(); set++)
+		{
+			for (u32 axis = 0; axis < NUM_SENSOR_AXES; axis++)
+			{
+				const bool is_accel = (axis <= SENSOR_ACCEL_Z);
+				const bool is_gyro = (axis >= SENSOR_GYRO_X && axis <= SENSOR_YAW);
+				if ((is_accel || !is_gyro) && !cd.sensors[set].has_accel)
+					continue;
+				if (is_gyro && !cd.sensors[set].has_gyro)
+					continue;
+
+				key.data = set * NUM_SENSOR_AXES + axis;
+				ret.push_back(key);
+			}
+		}
+	}
+
+	return ret;
+}
+
 std::vector<InputBindingKey> SDLInputSource::EnumerateMotors()
 {
 	std::vector<InputBindingKey> ret;
@@ -1754,6 +1980,27 @@ bool SDLInputSource::GetGenericBindingMapping(const std::string_view device, Inp
 		{
 			mapping->emplace_back(GenericInputBinding::SmallMotor, fmt::format("SDL-{}/Haptic", pid));
 			mapping->emplace_back(GenericInputBinding::LargeMotor, fmt::format("SDL-{}/Haptic", pid));
+		}
+
+		if (it->sensors[0].has_accel)
+		{
+			for (const SensorAxisInfo& info : s_sdl_sensor_axes)
+			{
+				if (info.full_mapping != GenericInputBinding::Unknown)
+				{
+					// Z points towards the player.
+					const char* invert = (info.full_mapping == GenericInputBinding::MotionAccelForward) ? "~" : "";
+					mapping->emplace_back(info.full_mapping, fmt::format("SDL-{}/Full{}{}", pid, info.setting_name, invert));
+				}
+
+				// The orientation isn't complete without the gyroscope.
+				if (!it->sensors[0].has_gyro)
+					continue;
+				if (info.negative_mapping != GenericInputBinding::Unknown)
+					mapping->emplace_back(info.negative_mapping, fmt::format("SDL-{}/-{}", pid, info.setting_name));
+				if (info.positive_mapping != GenericInputBinding::Unknown)
+					mapping->emplace_back(info.positive_mapping, fmt::format("SDL-{}/+{}", pid, info.setting_name));
+			}
 		}
 
 		return true;

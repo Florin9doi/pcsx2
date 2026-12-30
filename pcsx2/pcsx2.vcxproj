@@ -936,6 +936,7 @@
     <ClInclude Include="Input\DInputSource.h" />
     <ClInclude Include="Input\InputManager.h" />
     <ClInclude Include="Input\InputSource.h" />
+    <ClInclude Include="Input\MotionFusion.h" />
     <ClInclude Include="Input\SDLInputSource.h" />
     <ClInclude Include="Input\XInputSource.h" />
     <ClInclude Include="IopGte.h" />

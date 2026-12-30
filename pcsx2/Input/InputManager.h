@@ -44,6 +44,7 @@ enum class InputSubclass : u32
 	ControllerHat = 2,
 	ControllerMotor = 3,
 	ControllerHaptic = 4,
+	ControllerSensor = 5, ///< motion sensors, never picked up when listening for a new binding
 };
 
 /// Layout of the source controller
@@ -239,6 +240,12 @@ namespace InputManager
 
 	/// Enumerates available vibration motors at the time of call.
 	std::vector<InputBindingKey> EnumerateMotors();
+
+	/// Enumerates the axes of the motion sensors of the connected controllers.
+	std::vector<InputBindingKey> EnumerateSensorAxes();
+
+	/// Acceleration for an axis value of 1, in multiples of the gravity.
+	static constexpr float SENSOR_ACCEL_RANGE = 8.0f;
 
 	/// Retrieves bindings that match the generic bindings for the specified device.
 	using GenericInputBindingMapping = std::vector<std::pair<GenericInputBinding, std::string>>;

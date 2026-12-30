@@ -143,9 +143,20 @@ namespace usb_pad
 		}
 
 		const float* axis = s->axis;
-		s->data.yaw = static_cast<s16>((axis[CID_HT_YAW_LEFT] - axis[CID_HT_YAW_RIGHT]) * YAW_RANGE);
-		s->data.pitch = static_cast<s16>((axis[CID_HT_PITCH_UP] - axis[CID_HT_PITCH_DOWN]) * PITCH_RANGE);
-		s->data.roll = static_cast<s16>((axis[CID_HT_ROLL_LEFT] - axis[CID_HT_ROLL_RIGHT]) * ROLL_RANGE);
+		const s16 yaw = static_cast<s16>((axis[CID_HT_YAW_LEFT] - axis[CID_HT_YAW_RIGHT]) * YAW_RANGE);
+		const s16 pitch = static_cast<s16>((axis[CID_HT_PITCH_UP] - axis[CID_HT_PITCH_DOWN]) * PITCH_RANGE);
+		const s16 roll = static_cast<s16>((axis[CID_HT_ROLL_LEFT] - axis[CID_HT_ROLL_RIGHT]) * ROLL_RANGE);
+		if (s->recenter)
+		{
+			s->center_yaw = yaw;
+			s->center_pitch = pitch;
+			s->center_roll = roll;
+		}
+
+		// These wrap around at 180 degrees.
+		s->data.yaw = static_cast<s16>(yaw - s->center_yaw);
+		s->data.pitch = static_cast<s16>(pitch - s->center_pitch);
+		s->data.roll = static_cast<s16>(roll - s->center_roll);
 		usb_packet_copy(p, &s->data, std::min<size_t>(sizeof(s->data), p->buffer_size));
 	}
 
@@ -209,25 +220,30 @@ namespace usb_pad
 	float HeadTrackerDevice::GetBindingValue(const USBDevice* dev, u32 bind_index) const
 	{
 		const HeadTrackerState* s = USB_CONTAINER_OF(dev, const HeadTrackerState, dev);
-		return (bind_index < CID_HT_COUNT) ? s->axis[bind_index] : 0.0f;
+		if (bind_index == CID_HT_RECENTER)
+			return s->recenter ? 1.0f : 0.0f;
+		return (bind_index < CID_HT_NUM_AXES) ? s->axis[bind_index] : 0.0f;
 	}
 
 	void HeadTrackerDevice::SetBindingValue(USBDevice* dev, u32 bind_index, float value) const
 	{
 		HeadTrackerState* s = USB_CONTAINER_OF(dev, HeadTrackerState, dev);
-		if (bind_index < CID_HT_COUNT)
+		if (bind_index == CID_HT_RECENTER)
+			s->recenter = (value >= 0.5f);
+		else if (bind_index < CID_HT_NUM_AXES)
 			s->axis[bind_index] = std::clamp(value, 0.0f, 1.0f);
 	}
 
 	std::span<const InputBindingInfo> HeadTrackerDevice::Bindings(u32 subtype) const
 	{
 		static constexpr const InputBindingInfo bindings[] = {
-			{"YawLeft", TRANSLATE_NOOP("USB", "Yaw Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_YAW_LEFT, GenericInputBinding::LeftStickLeft},
-			{"YawRight", TRANSLATE_NOOP("USB", "Yaw Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_YAW_RIGHT, GenericInputBinding::LeftStickRight},
-			{"PitchUp", TRANSLATE_NOOP("USB", "Pitch Up"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_PITCH_UP, GenericInputBinding::LeftStickUp},
-			{"PitchDown", TRANSLATE_NOOP("USB", "Pitch Down"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_PITCH_DOWN, GenericInputBinding::LeftStickDown},
-			{"RollLeft", TRANSLATE_NOOP("USB", "Roll Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_ROLL_LEFT, GenericInputBinding::L2},
-			{"RollRight", TRANSLATE_NOOP("USB", "Roll Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_ROLL_RIGHT, GenericInputBinding::R2},
+			{"YawLeft", TRANSLATE_NOOP("USB", "Yaw Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_YAW_LEFT, GenericInputBinding::MotionYawLeft},
+			{"YawRight", TRANSLATE_NOOP("USB", "Yaw Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_YAW_RIGHT, GenericInputBinding::MotionYawRight},
+			{"PitchUp", TRANSLATE_NOOP("USB", "Pitch Up"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_PITCH_UP, GenericInputBinding::MotionPitchUp},
+			{"PitchDown", TRANSLATE_NOOP("USB", "Pitch Down"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_PITCH_DOWN, GenericInputBinding::MotionPitchDown},
+			{"RollLeft", TRANSLATE_NOOP("USB", "Roll Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_ROLL_LEFT, GenericInputBinding::MotionRollLeft},
+			{"RollRight", TRANSLATE_NOOP("USB", "Roll Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_HT_ROLL_RIGHT, GenericInputBinding::MotionRollRight},
+			{"Recenter", TRANSLATE_NOOP("USB", "Recenter"), nullptr, InputBindingInfo::Type::Button, CID_HT_RECENTER, GenericInputBinding::R3},
 		};
 
 		return bindings;

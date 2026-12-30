@@ -1122,7 +1122,8 @@ bool InputManager::InvokeEvents(InputBindingKey key, float value, GenericInputBi
 			s_pointer_button_state[key.source_index].fetch_and(~mask, std::memory_order_release);
 	}
 
-	if (DoEventHook(key, value))
+	// Gravity and noise of the motion sensors would hijack every new binding.
+	if (key.source_subtype != InputSubclass::ControllerSensor && DoEventHook(key, value))
 		return true;
 
 	// If imgui ate the event, don't fire our handlers.
@@ -1837,6 +1838,49 @@ std::vector<InputBindingKey> InputManager::EnumerateMotors()
 	return ret;
 }
 
+std::vector<InputBindingKey> InputManager::EnumerateSensorAxes()
+{
+	std::vector<InputBindingKey> ret;
+
+	for (u32 i = FIRST_EXTERNAL_INPUT_SOURCE; i < LAST_EXTERNAL_INPUT_SOURCE; i++)
+	{
+		if (s_input_sources[i]->IsInitialized())
+		{
+			const std::vector<InputBindingKey> keys(s_input_sources[i]->EnumerateSensorAxes());
+			ret.insert(ret.end(), keys.begin(), keys.end());
+		}
+	}
+
+	return ret;
+}
+
+static void AddMotionFallbacks(InputManager::GenericInputBindingMapping* mapping)
+{
+	// Devices without motion sensors use a stick and the triggers instead.
+	static constexpr std::pair<GenericInputBinding, GenericInputBinding> fallbacks[] = {
+		{GenericInputBinding::MotionYawLeft, GenericInputBinding::LeftStickLeft},
+		{GenericInputBinding::MotionYawRight, GenericInputBinding::LeftStickRight},
+		{GenericInputBinding::MotionPitchUp, GenericInputBinding::LeftStickUp},
+		{GenericInputBinding::MotionPitchDown, GenericInputBinding::LeftStickDown},
+		{GenericInputBinding::MotionRollLeft, GenericInputBinding::L2},
+		{GenericInputBinding::MotionRollRight, GenericInputBinding::R2},
+	};
+
+	const auto find = [mapping](GenericInputBinding binding) {
+		return std::find_if(mapping->begin(), mapping->end(), [binding](const auto& it) { return it.first == binding; });
+	};
+	for (const auto& [motion, fallback] : fallbacks)
+	{
+		if (find(motion) != mapping->end())
+			continue;
+		if (const auto it = find(fallback); it != mapping->end())
+		{
+			std::string binding(it->second);
+			mapping->emplace_back(motion, std::move(binding));
+		}
+	}
+}
+
 static void GetKeyboardGenericBindingMapping(std::vector<std::pair<GenericInputBinding, std::string>>* mapping)
 {
 	mapping->emplace_back(GenericInputBinding::DPadUp, "Keyboard/Up");
@@ -1889,6 +1933,7 @@ InputManager::GenericInputBindingMapping InputManager::GetGenericBindingMapping(
 		}
 	}
 
+	AddMotionFallbacks(&mapping);
 	return mapping;
 }
 

@@ -16,6 +16,8 @@ namespace usb_pad
 		CID_HT_PITCH_DOWN,
 		CID_HT_ROLL_LEFT,
 		CID_HT_ROLL_RIGHT,
+		CID_HT_NUM_AXES,
+		CID_HT_RECENTER = CID_HT_NUM_AXES,
 		CID_HT_COUNT,
 	};
 
@@ -25,7 +27,13 @@ namespace usb_pad
 		USBDesc desc{};
 		USBDescDevice desc_dev{};
 
-		float axis[CID_HT_COUNT] = {}; // 0..1 for each direction
+		float axis[CID_HT_NUM_AXES] = {}; // 0..1 for each direction
+		bool recenter = false; // button is pressed
+
+		// Orientation which counts as straight ahead, in the units of the report.
+		s16 center_yaw = 0;
+		s16 center_pitch = 0;
+		s16 center_roll = 0;
 
 #pragma pack(push, 1)
 		struct
