@@ -7,12 +7,16 @@
 #include "USB/qemu-usb/qusb.h"
 #include "USB/qemu-usb/desc.h"
 
+#include <optional>
+
 namespace usb_pad
 {
 	enum FlightStickDeviceTypes
 	{
 		FLIGHTSTICK_FS1, // HP2-13  (FlightStick)
 		FLIGHTSTICK_FS2, // HP2-217 (FlightStick 2)
+		FLIGHTSTICK_LOGITECH, // Logitech Flight Force (WingMan Force 3D)
+		FLIGHTSTICK_AQUA, // Aqua Compact Flight Controller
 		FLIGHTSTICK_COUNT,
 	};
 
@@ -83,6 +87,34 @@ namespace usb_pad
 	};
 	static_assert(sizeof(FlightStickConData_VR01) == 2);
 
+	struct LogitechFlightForceData // interrupt input data
+	{
+		u8 stick_x;
+		u8 stick_y;
+		u8 reserved1 : 4;
+		u8 dpad : 4; // clockwise from top = 0, 0xf if released
+		u8 twist;
+		u8 buttons; // bits 0-6 = buttons 1-7
+		u8 throttle;
+		u8 reserved2[2];
+	};
+	static_assert(sizeof(LogitechFlightForceData) == 8);
+
+	struct AquaFlightControllerData // interrupt input data
+	{
+		u8 left_x;
+		u8 left_y;
+		u8 right_x;
+		u8 dpad; // top = 1, right = 3, bottom = 5, left = 7, 0 if released
+		u8 start : 1;
+		u8 triangle : 1;
+		u8 circle : 1;
+		u8 cross : 1;
+		u8 reserved : 4;
+		u8 right_y;
+	};
+	static_assert(sizeof(AquaFlightControllerData) == 6);
+
 #pragma pack(pop)
 
 	struct FlightStickDeviceState
@@ -95,6 +127,7 @@ namespace usb_pad
 		void UpdateRudder() noexcept;
 		void UpdateThrottle() noexcept;
 		void UpdateStickHat() noexcept;
+		std::optional<u8> GetDPadDirection() const noexcept;
 
 		USBDevice dev{};
 		USBDesc desc{};
@@ -206,5 +239,192 @@ namespace usb_pad
 
 	// fst02_dev_descriptor
 	DEFINE_DCTFS_DEV_DESCRIPTOR(fst02, 0x0110, 0x0002);
+
+	// ---- Logitech Flight Force ----
+
+	static const USBDescStrings logitech_flight_force_desc_strings = {
+		"",
+		"Logitech Inc.",
+		"WingMan Force 3D",
+	};
+
+	static const uint8_t logitech_flight_force_dev_descriptor[] = {
+		0x12,        // bLength
+		0x01,        // bDescriptorType (Device)
+		0x00, 0x01,  // bcdUSB 1.00
+		0x00,        // bDeviceClass (Use class information in the Interface Descriptors)
+		0x00,        // bDeviceSubClass
+		0x00,        // bDeviceProtocol
+		0x08,        // bMaxPacketSize0 8
+		0x6D, 0x04,  // idVendor 0x046d
+		0x83, 0xC2,  // idProduct 0xC283
+		0x06, 0x01,  // bcdDevice 1.06
+		0x01,        // iManufacturer (String Index)
+		0x02,        // iProduct (String Index)
+		0x00,        // iSerialNumber (String Index)
+		0x01,        // bNumConfigurations 1
+	};
+
+	static const uint8_t logitech_flight_force_config_descriptor[] = {
+		0x09,        // bLength
+		0x02,        // bDescriptorType (Configuration)
+		0x29, 0x00,  // wTotalLength 41
+		0x01,        // bNumInterfaces 1
+		0x01,        // bConfigurationValue
+		0x00,        // iConfiguration (String Index)
+		0x80,        // bmAttributes
+		0x28,        // bMaxPower 80mA
+
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x00,        // bInterfaceNumber 0
+		0x00,        // bAlternateSetting
+		0x02,        // bNumEndpoints 2
+		0x03,        // bInterfaceClass
+		0x00,        // bInterfaceSubClass
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x09,        // bLength
+		0x21,        // bDescriptorType (HID)
+		0x00, 0x01,  // bcdHID 1.00
+		0x21,        // bCountryCode
+		0x01,        // bNumDescriptors
+		0x22,        // bDescriptorType[0] (HID)
+		0x82, 0x00,  // wDescriptorLength[0] 130
+
+		0x07,        // bLength
+		0x05,        // bDescriptorType (Endpoint)
+		0x81,        // bEndpointAddress (IN/D2H)
+		0x03,        // bmAttributes (Interrupt)
+		0x08, 0x00,  // wMaxPacketSize 8
+		0x0A,        // bInterval 10 (unit depends on device speed)
+
+		0x07,        // bLength
+		0x05,        // bDescriptorType (Endpoint)
+		0x01,        // bEndpointAddress (OUT/H2D)
+		0x03,        // bmAttributes (Interrupt)
+		0x08, 0x00,  // wMaxPacketSize 8
+		0x0A,        // bInterval 10 (unit depends on device speed)
+	};
+
+	static const uint8_t logitech_flight_force_hid_descriptor[] = {
+		0x05, 0x01,        // Usage Page (Generic Desktop Ctrls)
+		0x09, 0x04,        // Usage (Joystick)
+		0xA1, 0x01,        // Collection (Application)
+		0xA1, 0x02,        //   Collection (Logical)
+		0x09, 0x01,        //     Usage (Pointer)
+		0xA1, 0x00,        //     Collection (Physical)
+		0x75, 0x08,        //       Report Size (8)
+		0x95, 0x02,        //       Report Count (2)
+		0x15, 0x00,        //       Logical Minimum (0)
+		0x26, 0xFF, 0x00,  //       Logical Maximum (255)
+		0x35, 0x00,        //       Physical Minimum (0)
+		0x46, 0xFF, 0x00,  //       Physical Maximum (255)
+		0x09, 0x30,        //       Usage (X)
+		0x09, 0x31,        //       Usage (Y)
+		0x81, 0x02,        //       Input (Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position)
+		0x06, 0x00, 0xFF,  //       Usage Page (Vendor Defined 0xFF00)
+		0x09, 0x01,        //       Usage (0x01)
+		0x75, 0x04,        //       Report Size (4)
+		0x95, 0x01,        //       Report Count (1)
+		0x25, 0x0F,        //       Logical Maximum (15)
+		0x81, 0x02,        //       Input (Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position)
+		0x05, 0x01,        //       Usage Page (Generic Desktop Ctrls)
+		0x25, 0x07,        //       Logical Maximum (7)
+		0x46, 0x3B, 0x01,  //       Physical Maximum (315)
+		0x65, 0x14,        //       Unit (System: English Rotation, Length: Centimeter)
+		0x09, 0x39,        //       Usage (Hat switch)
+		0x81, 0x42,        //       Input (Data,Var,Abs,No Wrap,Linear,Preferred State,Null State)
+		0x75, 0x08,        //       Report Size (8)
+		0x26, 0xFF, 0x00,  //       Logical Maximum (255)
+		0x46, 0xFF, 0x00,  //       Physical Maximum (255)
+		0x09, 0x35,        //       Usage (Rz)
+		0x81, 0x02,        //       Input (Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position)
+		0xC0,              //     End Collection
+		0x65, 0x00,        //     Unit (None)
+		0x75, 0x01,        //     Report Size (1)
+		0x95, 0x07,        //     Report Count (7)
+		0x25, 0x01,        //     Logical Maximum (1)
+		0x45, 0x01,        //     Physical Maximum (1)
+		0x05, 0x09,        //     Usage Page (Button)
+		0x19, 0x01,        //     Usage Minimum (0x01)
+		0x29, 0x07,        //     Usage Maximum (0x07)
+		0x81, 0x02,        //     Input (Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position)
+		0x95, 0x01,        //     Report Count (1)
+		0x81, 0x01,        //     Input (Const,Array,Abs,No Wrap,Linear,Preferred State,No Null Position)
+		0x05, 0x01,        //     Usage Page (Generic Desktop Ctrls)
+		0x75, 0x08,        //     Report Size (8)
+		0x26, 0xFF, 0x00,  //     Logical Maximum (255)
+		0x46, 0xFF, 0x00,  //     Physical Maximum (255)
+		0x09, 0x36,        //     Usage (Slider)
+		0x81, 0x02,        //     Input (Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position)
+		0x06, 0x00, 0xFF,  //     Usage Page (Vendor Defined 0xFF00)
+		0x09, 0x01,        //     Usage (0x01)
+		0x95, 0x01,        //     Report Count (1)
+		0x81, 0x02,        //     Input (Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position)
+		0xC0,              //   End Collection
+		0xA1, 0x02,        //   Collection (Logical)
+		0x06, 0x00, 0xFF,  //     Usage Page (Vendor Defined 0xFF00)
+		0x09, 0x02,        //     Usage (0x02)
+		0x95, 0x08,        //     Report Count (8)
+		0x91, 0x02,        //     Output (Data,Var,Abs,No Wrap,Linear,Preferred State,No Null Position,Non-volatile)
+		0xC0,              //   End Collection
+		0xC0,              // End Collection
+	};
+
+	// ---- Aqua Compact Flight Controller ----
+
+	// The ids, the interface count and the endpoint are what the game checks. There is no dump of a real one,
+	// so the rest of the descriptors is made up.
+	static const USBDescStrings aqua_flight_controller_desc_strings = {
+		"",
+		"Aqua",
+	};
+
+	static const uint8_t aqua_flight_controller_dev_descriptor[] = {
+		0x12,        // bLength
+		0x01,        // bDescriptorType (Device)
+		0x00, 0x01,  // bcdUSB 1.00
+		0x00,        // bDeviceClass (OK)
+		0x00,        // bDeviceSubClass
+		0x00,        // bDeviceProtocol
+		0x08,        // bMaxPacketSize0 8
+		0xed, 0x0e,  // idVendor 0x0eed (OK)
+		0x01, 0x01,  // idProduct 0x0101 (OK)
+		0x06, 0x01,  // bcdDevice 1.06
+		0x01,        // iManufacturer
+		0x00,        // iProduct
+		0x00,        // iSerialNumber
+		0x01,        // bNumConfigurations 1 (OK)
+	};
+
+	static const uint8_t aqua_flight_controller_config_descriptor[] = {
+		0x09,        // bLength
+		0x02,        // bDescriptorType (Configuration)
+		0x19, 0x00,  // wTotalLength 25
+		0x01,        // bNumInterfaces 1 (OK)
+		0x01,        // bConfigurationValue
+		0x00,        // iConfiguration (String Index)
+		0x80,        // bmAttributes
+		0xC8,        // bMaxPower 400mA
+
+		0x09,        // bLength
+		0x04,        // bDescriptorType (Interface)
+		0x00,        // bInterfaceNumber 0
+		0x00,        // bAlternateSetting
+		0x01,        // bNumEndpoints 1
+		0xFF,        // bInterfaceClass
+		0x00,        // bInterfaceSubClass
+		0x00,        // bInterfaceProtocol
+		0x00,        // iInterface (String Index)
+
+		0x07,        // bLength
+		0x05,        // bDescriptorType (Endpoint)
+		0x81,        // bEndpointAddress (IN/D2H) (OK)
+		0x03,        // bmAttributes (Interrupt) (OK)
+		0x06, 0x00,  // wMaxPacketSize 6
+		0x0A,        // bInterval 10 (unit depends on device speed)
+	};
 
 } // namespace usb_pad

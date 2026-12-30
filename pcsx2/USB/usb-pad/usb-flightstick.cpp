@@ -34,8 +34,10 @@ namespace usb_pad
 	std::span<const char*> FlightStickDevice::SubTypes() const
 	{
 		static const char* subtypes[] = {
-			TRANSLATE_NOOP("USB", "HP2-13 (FS1)"),
-			TRANSLATE_NOOP("USB", "HP2-217 (FS2)"),
+			TRANSLATE_NOOP("USB", "Hori FlightStick (HP2-13)"),
+			TRANSLATE_NOOP("USB", "Hori FlightStick 2 (HP2-217)"),
+			TRANSLATE_NOOP("USB", "Logitech Flight Force"),
+			TRANSLATE_NOOP("USB", "Aqua Compact Flight Controller"),
 		};
 		return subtypes;
 	}
@@ -79,6 +81,15 @@ namespace usb_pad
 		CID_FS_DPAD_3_L,
 		CID_FS_DPAD_3_M,
 		CID_FS_DPAD_3_R,
+
+		// buttons of the Logitech Flight Force
+		CID_LFF_BUTTON1,
+		CID_LFF_BUTTON2,
+		CID_LFF_BUTTON3,
+		CID_LFF_BUTTON4,
+		CID_LFF_BUTTON5,
+		CID_LFF_BUTTON6,
+		CID_LFF_BUTTON7,
 
 		BUTTONS_OFFSET = CID_FS_DPAD_1_L,
 	};
@@ -137,13 +148,54 @@ namespace usb_pad
 					{"Dpad2Down", TRANSLATE_NOOP("USB", "D-Pad 2 Down"), nullptr, InputBindingInfo::Type::Button, CID_FS_DPAD_2_D, GenericInputBinding::Unknown},
 					BINDINGS_FLIGHTSTICK_SHARED_BUTTONS
 					{"D", TRANSLATE_NOOP("USB", "D"), nullptr, InputBindingInfo::Type::Button, CID_FS_D, GenericInputBinding::L3},
-					{"SW1", TRANSLATE_NOOP("USB", "SW1 (Pinky Trigger)"), nullptr, InputBindingInfo::Type::Button, CID_FS_D, GenericInputBinding::Unknown},
+					{"SW1", TRANSLATE_NOOP("USB", "SW1 (Pinky Trigger)"), nullptr, InputBindingInfo::Type::Button, CID_FS_SW1, GenericInputBinding::Unknown},
 					{"Dpad3Left", TRANSLATE_NOOP("USB", "D-Pad 3 Left"), nullptr, InputBindingInfo::Type::Button, CID_FS_DPAD_3_L, GenericInputBinding::Unknown},
 					{"Dpad3Middle", TRANSLATE_NOOP("USB", "D-Pad 3 Middle"), nullptr, InputBindingInfo::Type::Button, CID_FS_DPAD_3_M, GenericInputBinding::Unknown},
 					{"Dpad3Right", TRANSLATE_NOOP("USB", "D-Pad 3 Right"), nullptr, InputBindingInfo::Type::Button, CID_FS_DPAD_3_R, GenericInputBinding::Unknown},
 					{"Motor", TRANSLATE_NOOP("USB", "Motor"), nullptr, InputBindingInfo::Type::Motor, 0, GenericInputBinding::LargeMotor},
 				};
 				return bindings_fs2;
+			}
+			case FLIGHTSTICK_LOGITECH:
+			{
+				static constexpr const InputBindingInfo bindings_logitech[] = {
+					{"StickLeft", TRANSLATE_NOOP("USB", "Stick Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_L, GenericInputBinding::LeftStickLeft},
+					{"StickRight", TRANSLATE_NOOP("USB", "Stick Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_R, GenericInputBinding::LeftStickRight},
+					{"StickUp", TRANSLATE_NOOP("USB", "Stick Up"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_U, GenericInputBinding::LeftStickUp},
+					{"StickDown", TRANSLATE_NOOP("USB", "Stick Down"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_D, GenericInputBinding::LeftStickDown},
+					{"RudderLeft", TRANSLATE_NOOP("USB", "Twist Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_RUDDER_L, GenericInputBinding::RightStickLeft},
+					{"RudderRight", TRANSLATE_NOOP("USB", "Twist Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_RUDDER_R, GenericInputBinding::RightStickRight},
+					{"ThrottleUp", TRANSLATE_NOOP("USB", "Throttle Up"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_THROTTLE_U, GenericInputBinding::R2},
+					{"ThrottleDown", TRANSLATE_NOOP("USB", "Throttle Down"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_THROTTLE_D, GenericInputBinding::L2},
+					BINDINGS_FLIGHTSTICK_SHARED_DPAD
+					{"Button1", TRANSLATE_NOOP("USB", "Button 1"), nullptr, InputBindingInfo::Type::Button, CID_LFF_BUTTON1, GenericInputBinding::Cross},
+					{"Button2", TRANSLATE_NOOP("USB", "Button 2"), nullptr, InputBindingInfo::Type::Button, CID_LFF_BUTTON2, GenericInputBinding::Square},
+					{"Button3", TRANSLATE_NOOP("USB", "Button 3"), nullptr, InputBindingInfo::Type::Button, CID_LFF_BUTTON3, GenericInputBinding::Circle},
+					{"Button4", TRANSLATE_NOOP("USB", "Button 4"), nullptr, InputBindingInfo::Type::Button, CID_LFF_BUTTON4, GenericInputBinding::Triangle},
+					{"Button5", TRANSLATE_NOOP("USB", "Button 5"), nullptr, InputBindingInfo::Type::Button, CID_LFF_BUTTON5, GenericInputBinding::L1},
+					{"Button6", TRANSLATE_NOOP("USB", "Button 6"), nullptr, InputBindingInfo::Type::Button, CID_LFF_BUTTON6, GenericInputBinding::Start},
+					{"Button7", TRANSLATE_NOOP("USB", "Button 7"), nullptr, InputBindingInfo::Type::Button, CID_LFF_BUTTON7, GenericInputBinding::R1},
+				};
+				return bindings_logitech;
+			}
+			case FLIGHTSTICK_AQUA:
+			{
+				static constexpr const InputBindingInfo bindings_aqua[] = {
+					{"StickLeft", TRANSLATE_NOOP("USB", "Left Stick Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_L, GenericInputBinding::LeftStickLeft},
+					{"StickRight", TRANSLATE_NOOP("USB", "Left Stick Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_R, GenericInputBinding::LeftStickRight},
+					{"StickUp", TRANSLATE_NOOP("USB", "Left Stick Up"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_U, GenericInputBinding::LeftStickUp},
+					{"StickDown", TRANSLATE_NOOP("USB", "Left Stick Down"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_STICK_D, GenericInputBinding::LeftStickDown},
+					{"HatLeft", TRANSLATE_NOOP("USB", "Right Stick Left"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_ANALOG_HAT_L, GenericInputBinding::RightStickLeft},
+					{"HatRight", TRANSLATE_NOOP("USB", "Right Stick Right"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_ANALOG_HAT_R, GenericInputBinding::RightStickRight},
+					{"HatkUp", TRANSLATE_NOOP("USB", "Right Stick Up"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_ANALOG_HAT_U, GenericInputBinding::RightStickUp},
+					{"HatDown", TRANSLATE_NOOP("USB", "Right Stick Down"), nullptr, InputBindingInfo::Type::HalfAxis, CID_FS_ANALOG_HAT_D, GenericInputBinding::RightStickDown},
+					BINDINGS_FLIGHTSTICK_SHARED_DPAD
+					{"CircleLaunch", TRANSLATE_NOOP("USB", "Action/Decision"), nullptr, InputBindingInfo::Type::Button, CID_FS_CIRCLE_LAUNCH, GenericInputBinding::Circle},
+					{"CrossTrigger", TRANSLATE_NOOP("USB", "Autohover/Cancel"), nullptr, InputBindingInfo::Type::Button, CID_FS_CROSS_TRIGGER, GenericInputBinding::Cross},
+					{"TriangleA", TRANSLATE_NOOP("USB", "Camera"), nullptr, InputBindingInfo::Type::Button, CID_FS_TRIANGLE_A, GenericInputBinding::Triangle},
+					{"Start", TRANSLATE_NOOP("USB", "Pause"), nullptr, InputBindingInfo::Type::Button, CID_FS_START, GenericInputBinding::Start},
+				};
+				return bindings_aqua;
 			}
 			default:
 				break;
@@ -268,6 +320,23 @@ namespace usb_pad
 
 		//if (usb_desc_handle_control(dev, p, request, value, index, length, data) < 0)
 		//	p->status = USB_RET_STALL;
+	}
+
+	// The Flight Force is a HID device, the Aqua controller only has the standard requests.
+	static void flightstick_handle_standard_control(USBDevice* dev, USBPacket* p, int request, int value,
+		int index, int length, uint8_t* data)
+	{
+		const FlightStickDeviceState* s = USB_CONTAINER_OF(dev, const FlightStickDeviceState, dev);
+
+		if (s->type == FLIGHTSTICK_LOGITECH && request == (InterfaceRequest | USB_REQ_GET_DESCRIPTOR) && (value >> 8) == USB_DT_REPORT)
+		{
+			p->actual_length = std::min(length, static_cast<int>(sizeof(logitech_flight_force_hid_descriptor)));
+			std::memcpy(data, logitech_flight_force_hid_descriptor, p->actual_length);
+			return;
+		}
+
+		if (usb_desc_handle_control(dev, p, request, value, index, length, data) < 0)
+			p->status = USB_RET_STALL;
 	}
 
 	static void flightstick_handle_destroy(USBDevice* dev) noexcept
@@ -408,6 +477,13 @@ namespace usb_pad
 			case CID_FS_DPAD_3_R:
 			case CID_FS_DPAD_3_M:
 			case CID_FS_DPAD_3_L:
+			case CID_LFF_BUTTON1:
+			case CID_LFF_BUTTON2:
+			case CID_LFF_BUTTON3:
+			case CID_LFF_BUTTON4:
+			case CID_LFF_BUTTON5:
+			case CID_LFF_BUTTON6:
+			case CID_LFF_BUTTON7:
 			{
 				return (button_at(s->data.buttons, bind_index) != 0u) ? 1.0f : 0.0f;
 			}
@@ -503,6 +579,13 @@ namespace usb_pad
 			case CID_FS_DPAD_3_R:
 			case CID_FS_DPAD_3_M:
 			case CID_FS_DPAD_3_L:
+			case CID_LFF_BUTTON1:
+			case CID_LFF_BUTTON2:
+			case CID_LFF_BUTTON3:
+			case CID_LFF_BUTTON4:
+			case CID_LFF_BUTTON5:
+			case CID_LFF_BUTTON6:
+			case CID_LFF_BUTTON7:
 			{
 				const u32 mask = button_mask(bind_index);
 				if (value >= 0.5f)
@@ -555,34 +638,34 @@ namespace usb_pad
 	void FlightStickDeviceState::UpdateStick() noexcept
 	{
 		if (data.stick_left > 0)
-			data.stick_x = static_cast<u8>(std::max<int>(analog_range - data.stick_left, 0));
+			data.stick_x = static_cast<u8>(std::max<int>(analog_range - data.stick_left / 2, 0));
 		else if (data.stick_right > 0)
-			data.stick_x = static_cast<u8>(std::min<int>(analog_range + data.stick_right, analog_range * 2));
+			data.stick_x = static_cast<u8>(std::min<int>(analog_range + data.stick_right / 2, analog_range * 2));
 		else
 			data.stick_x = 0x80;
 
 		if (data.stick_up > 0)
-			data.stick_y = static_cast<u8>(std::max<int>(analog_range - data.stick_up, 0));
+			data.stick_y = static_cast<u8>(std::max<int>(analog_range - data.stick_up / 2, 0));
 		else if (data.stick_down > 0)
-			data.stick_y = static_cast<u8>(std::min<int>(analog_range + data.stick_down, analog_range * 2));
+			data.stick_y = static_cast<u8>(std::min<int>(analog_range + data.stick_down / 2, analog_range * 2));
 		else
 			data.stick_y = 0x80;
 	}
 	void FlightStickDeviceState::UpdateRudder() noexcept
 	{
 		if (data.rudder_left > 0)
-			data.rudder = static_cast<u8>(std::max<int>(analog_range - data.rudder_left, 0));
+			data.rudder = static_cast<u8>(std::max<int>(analog_range - data.rudder_left / 2, 0));
 		else if (data.rudder_right > 0)
-			data.rudder = static_cast<u8>(std::min<int>(analog_range + data.rudder_right, analog_range * 2));
+			data.rudder = static_cast<u8>(std::min<int>(analog_range + data.rudder_right / 2, analog_range * 2));
 		else
 			data.rudder = 0x80;
 	}
 	void FlightStickDeviceState::UpdateThrottle() noexcept
 	{
 		if (data.throttle_up > 0)
-			data.throttle = static_cast<u8>(std::min<int>(analog_range + data.throttle_up, analog_range * 2));
+			data.throttle = static_cast<u8>(std::min<int>(analog_range + data.throttle_up / 2, analog_range * 2));
 		else if (data.throttle_down > 0)
-			data.throttle = static_cast<u8>(std::max<int>(analog_range - data.throttle_down, 0));
+			data.throttle = static_cast<u8>(std::max<int>(analog_range - data.throttle_down / 2, 0));
 		else
 			data.throttle = 0x80;
 	}
@@ -590,23 +673,40 @@ namespace usb_pad
 	void FlightStickDeviceState::UpdateStickHat() noexcept
 	{
 		if (data.stick_hat_left > 0)
-			data.hatstick_x = static_cast<u8>(std::max<int>(analog_range - data.stick_hat_left, 0));
+			data.hatstick_x = static_cast<u8>(std::max<int>(analog_range - data.stick_hat_left / 2, 0));
 		else if (data.stick_hat_right > 0)
-			data.hatstick_x = static_cast<u8>(std::min<int>(analog_range + data.stick_hat_right, analog_range * 2));
+			data.hatstick_x = static_cast<u8>(std::min<int>(analog_range + data.stick_hat_right / 2, analog_range * 2));
 		else
 			data.hatstick_x = 0x80;
 
 		if (data.stick_hat_up > 0)
-			data.hatstick_y = static_cast<u8>(std::max<int>(analog_range - data.stick_hat_up, 0));
+			data.hatstick_y = static_cast<u8>(std::max<int>(analog_range - data.stick_hat_up / 2, 0));
 		else if (data.stick_hat_down > 0)
-			data.hatstick_y = static_cast<u8>(std::min<int>(analog_range + data.stick_hat_down, analog_range * 2));
+			data.hatstick_y = static_cast<u8>(std::min<int>(analog_range + data.stick_hat_down / 2, analog_range * 2));
 		else
 			data.hatstick_y = 0x80;
+	}
+
+	/// Returns the direction clockwise from 0 = top to 7 = top left.
+	std::optional<u8> FlightStickDeviceState::GetDPadDirection() const noexcept
+	{
+		const int x = (button_at(data.buttons, CID_FS_DPAD_1_R) ? 1 : 0) - (button_at(data.buttons, CID_FS_DPAD_1_L) ? 1 : 0);
+		const int y = (button_at(data.buttons, CID_FS_DPAD_1_D) ? 1 : 0) - (button_at(data.buttons, CID_FS_DPAD_1_U) ? 1 : 0);
+		static constexpr s8 directions[3][3] = {{7, 0, 1}, {6, -1, 2}, {5, 4, 3}};
+		const s8 direction = directions[y + 1][x + 1];
+		return (direction >= 0) ? std::optional<u8>(static_cast<u8>(direction)) : std::nullopt;
 	}
 
 	static void flightstick_handle_data(USBDevice* dev, USBPacket* p)
 	{
 		FlightStickDeviceState* s = USB_CONTAINER_OF(dev, FlightStickDeviceState, dev);
+
+		// Force feedback effects of the Flight Force, not implemented.
+		if (s->type == FLIGHTSTICK_LOGITECH && p->pid == USB_TOKEN_OUT && p->ep->nr == 1)
+		{
+			p->actual_length = p->buffer_size;
+			return;
+		}
 
 		if (p->pid != USB_TOKEN_IN || p->ep->nr != 1)
 		{
@@ -635,6 +735,39 @@ namespace usb_pad
 				usb_packet_copy(p, &out, sizeof(out));
 				break;
 			}
+			case FLIGHTSTICK_LOGITECH:
+			{
+				LogitechFlightForceData out = {};
+				out.stick_x = s->data.stick_x;
+				out.stick_y = s->data.stick_y;
+				out.dpad = s->GetDPadDirection().value_or(0xf);
+				out.twist = s->data.rudder;
+				out.buttons = static_cast<u8>((s->data.buttons >> (CID_LFF_BUTTON1 - BUTTONS_OFFSET)) & 0x7f);
+				out.throttle = 0xff - s->data.throttle; // 0 = full throttle
+
+				usb_packet_copy(p, &out, std::min<size_t>(p->buffer_size, sizeof(out)));
+				break;
+			}
+			case FLIGHTSTICK_AQUA:
+			{
+				AquaFlightControllerData out = {};
+				// The game expects 127 as the center, one of its axes has no dead zone.
+				const auto axis = [s](u8 value) -> u8 { return (value == s->analog_center) ? 0x7f : ((value == s->analog_range * 2) ? 0xff : value); };
+				out.left_x = axis(s->data.stick_x);
+				out.left_y = axis(s->data.stick_y);
+				out.right_x = axis(s->data.hatstick_x);
+				out.right_y = axis(s->data.hatstick_y);
+				// The values of the diagonals are unknown.
+				const std::optional<u8> direction = s->GetDPadDirection();
+				out.dpad = (direction && (*direction & 1) == 0) ? (*direction + 1) : 0;
+				out.start = button_at(s->data.buttons, CID_FS_START) != 0;
+				out.triangle = s->data.button_a >= 0x80;
+				out.circle = button_at(s->data.buttons, CID_FS_CIRCLE_LAUNCH) != 0;
+				out.cross = button_at(s->data.buttons, CID_FS_CROSS_TRIGGER) != 0;
+
+				usb_packet_copy(p, &out, std::min<size_t>(p->buffer_size, sizeof(out)));
+				break;
+			}
 			default:
 				Console.Error("Unhandled FlightStickController USB_TOKEN_IN pid=%d ep=%u type=%u", p->pid, p->ep->nr, s->type);
 				p->status = USB_RET_IOERROR;
@@ -647,17 +780,34 @@ namespace usb_pad
 		FlightStickDeviceState* s = new FlightStickDeviceState(port, static_cast<FlightStickDeviceTypes>(subtype));
 
 		s->desc.full = &s->desc_dev;
+		s->dev.klass.handle_control = flightstick_handle_control;
 
 		switch (subtype)
 		{
 			case FLIGHTSTICK_FS1:
 				s->desc.str = fst01_desc_strings;
-				if (usb_desc_parse_dev(fst01_dev_descriptor, sizeof(fst01_dev_descriptor), s->desc, s->desc_dev) < 0)
+				if (usb_desc_parse_dev(fst01_dev_descriptor, sizeof(fst01_dev_descriptor), s->desc, s->desc_dev) < 0 ||
+					usb_desc_parse_config(flightstick_config_descriptor, sizeof(flightstick_config_descriptor), s->desc_dev) < 0)
 					goto fail;
 				break;
 			case FLIGHTSTICK_FS2:
 				s->desc.str = fst02_desc_strings;
-				if (usb_desc_parse_dev(fst02_dev_descriptor, sizeof(fst02_dev_descriptor), s->desc, s->desc_dev) < 0)
+				if (usb_desc_parse_dev(fst02_dev_descriptor, sizeof(fst02_dev_descriptor), s->desc, s->desc_dev) < 0 ||
+					usb_desc_parse_config(flightstick_config_descriptor, sizeof(flightstick_config_descriptor), s->desc_dev) < 0)
+					goto fail;
+				break;
+			case FLIGHTSTICK_LOGITECH:
+				s->desc.str = logitech_flight_force_desc_strings;
+				s->dev.klass.handle_control = flightstick_handle_standard_control;
+				if (usb_desc_parse_dev(logitech_flight_force_dev_descriptor, sizeof(logitech_flight_force_dev_descriptor), s->desc, s->desc_dev) < 0 ||
+					usb_desc_parse_config(logitech_flight_force_config_descriptor, sizeof(logitech_flight_force_config_descriptor), s->desc_dev) < 0)
+					goto fail;
+				break;
+			case FLIGHTSTICK_AQUA:
+				s->desc.str = aqua_flight_controller_desc_strings;
+				s->dev.klass.handle_control = flightstick_handle_standard_control;
+				if (usb_desc_parse_dev(aqua_flight_controller_dev_descriptor, sizeof(aqua_flight_controller_dev_descriptor), s->desc, s->desc_dev) < 0 ||
+					usb_desc_parse_config(aqua_flight_controller_config_descriptor, sizeof(aqua_flight_controller_config_descriptor), s->desc_dev) < 0)
 					goto fail;
 				break;
 
@@ -665,17 +815,13 @@ namespace usb_pad
 				goto fail;
 		}
 
-		if (usb_desc_parse_config(flightstick_config_descriptor, sizeof(flightstick_config_descriptor), s->desc_dev) < 0)
-			goto fail;
-
 		s->dev.speed = USB_SPEED_FULL;
 		s->dev.klass.handle_attach = usb_desc_attach;
 		s->dev.klass.handle_reset = flightstick_handle_reset;
-		s->dev.klass.handle_control = flightstick_handle_control;
 		s->dev.klass.handle_data = flightstick_handle_data;
 		s->dev.klass.unrealize = flightstick_handle_destroy;
 		s->dev.klass.usb_desc = &s->desc;
-		s->dev.klass.product_desc = s->desc.str[2];
+		s->dev.klass.product_desc = nullptr;
 
 		usb_desc_init(&s->dev);
 		usb_ep_init(&s->dev);
