@@ -1024,8 +1024,8 @@ void InputManager::AddUSBBindings(SettingsInterface& si, u32 port, bool is_profi
 				const std::vector<std::string> bindings(si.GetStringList(section.c_str(), bind_name.c_str()));
 				if (!bindings.empty())
 				{
-					const float sensitivity = si.GetFloatValue(section.c_str(), fmt::format("{}Scale", bi.name).c_str(), 1.0f);
-					const float deadzone = si.GetFloatValue(section.c_str(), fmt::format("{}Deadzone", bi.name).c_str(), 0.0f);
+					const float sensitivity = si.GetFloatValue(section.c_str(), fmt::format("{}Scale", bind_name).c_str(), 1.0f);
+					const float deadzone = si.GetFloatValue(section.c_str(), fmt::format("{}Deadzone", bind_name).c_str(), 0.0f);
 					AddBindings(
 						bindings, InputAxisEventHandler{[port, bind_index = bi.bind_index, sensitivity, deadzone](InputBindingKey key, float value) {
 							USB::SetDeviceBindValue(port, bind_index, ApplySingleBindingScale(sensitivity, deadzone, value));
@@ -1571,8 +1571,8 @@ void InputManager::AddFireWireBindings(SettingsInterface& si, bool is_profile)
 				const std::vector<std::string> bindings(si.GetStringList(FireWire::GetConfigSection(), bind_name.c_str()));
 				if (!bindings.empty())
 				{
-					const float sensitivity = si.GetFloatValue(FireWire::GetConfigSection(), fmt::format("{}Scale", bi.name).c_str(), 1.0f);
-					const float deadzone = si.GetFloatValue(FireWire::GetConfigSection(), fmt::format("{}Deadzone", bi.name).c_str(), 0.0f);
+					const float sensitivity = si.GetFloatValue(FireWire::GetConfigSection(), fmt::format("{}Scale", bind_name).c_str(), 1.0f);
+					const float deadzone = si.GetFloatValue(FireWire::GetConfigSection(), fmt::format("{}Deadzone", bind_name).c_str(), 0.0f);
 					AddBindings(
 						bindings, InputAxisEventHandler{[bind_index = bi.bind_index, sensitivity, deadzone](InputBindingKey key, float value) {
 							FireWire::SetDeviceBindValue(bind_index, ApplySingleBindingScale(sensitivity, deadzone, value));
