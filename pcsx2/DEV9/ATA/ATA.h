@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <memory>
 
+#include "Common.h"
 #include "common/RedtapeWindows.h"
 #include "common/Path.h"
 
