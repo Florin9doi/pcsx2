@@ -233,7 +233,10 @@ void tx_process()
 		}
 
 
-		pbd->ctrl_stat &= ~SMAP_BD_TX_READY;
+		// The MAC writes the transmit status into the same bits as the control flags, where GENFCS/GENPAD
+		// (set by every driver) read back as BADFCS/BADPKT. All clear: sent without errors. The PS2 Linux 1.0
+		// driver counted each frame as a TX error and dropped it otherwise.
+		pbd->ctrl_stat = 0;
 
 		//increase TXBD
 		dev9.txbdi++;
