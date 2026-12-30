@@ -442,6 +442,7 @@ set(pcsx2USBSources
 	USB/usb-msd/usb-msd.cpp
 	USB/usb-pad/lg/lg_ff.cpp
 	USB/usb-pad/usb-buzz.cpp
+	USB/usb-pad/usb-flightstick.cpp
 	USB/usb-pad/usb-gametrak.cpp
 	USB/usb-pad/usb-pad-ff.cpp
 	USB/usb-pad/usb-pad-sdl-ff.cpp
@@ -505,6 +506,7 @@ set(pcsx2USBHeaders
 	USB/usb-msd/usb-msd.h
 	USB/usb-pad/lg/lg_ff.h
 	USB/usb-pad/usb-buzz.h
+	USB/usb-pad/usb-flightstick.h
 	USB/usb-pad/usb-gametrak.h
 	USB/usb-pad/usb-pad-ff.h
 	USB/usb-pad/usb-pad-sdl-ff.h

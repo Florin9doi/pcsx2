@@ -1123,7 +1123,8 @@ QIcon USBDeviceWidget::getIcon() const
 		{"python2io", "keyboardmania-line"}, // Python 2 IO Board
 		{"modem", "global-line"}, // Modem
 		{"linkcable", "usb-fill"}, // Link Cable
-		{"Hub", "usb-hub"} // USB Hub
+		{"Hub", "usb-hub"}, // USB Hub
+		{"FlightStickController", "controller-line"} // Hori FlightStick
 	};
 
 	for (size_t i = 0; i < std::size(icons); i++)

@@ -1602,6 +1602,9 @@
     <ClCompile Include="PS2Float.cpp">
       <Filter>System\Ps2\EmotionEngine\Shared</Filter>
     </ClCompile>
+    <ClCompile Include="USB\usb-pad\usb-flightstick.cpp">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="USB\usb-python2\ddr-hardware.h">
@@ -2661,6 +2664,9 @@
     </ClInclude>
     <ClInclude Include="PS2Float.h">
       <Filter>System\Ps2\EmotionEngine\Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-pad\usb-flightstick.h">
+      <Filter>System\Ps2\USB\usb-pad</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
