@@ -78,6 +78,9 @@ int ATA::Open(const std::string& hddPath)
 	else
 	{
 		hddImage = FileSystem::OpenCFile(hddPath.c_str(), "r+b");
+		// Unbuffered: sparse zero writes go to the native handle, a stdio read buffer could keep the old data.
+		if (hddImage)
+			std::setvbuf(hddImage, nullptr, _IONBF, 0);
 		const s64 size = hddImage ? FileSystem::FSize64(hddImage) : -1;
 		if (!hddImage || size < 0)
 		{

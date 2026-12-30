@@ -506,6 +506,11 @@ void ATA::HDD_ReadAsync(void (ATA::*drqCMD)())
 //Do one of the other
 void ATA::HDD_ReadSync(void (ATA::*drqCMD)())
 {
+	// A WRITE completes as soon as its data is queued (write cache). Without writing the queue out first,
+	// a read of the same sectors returned the old data: under PS2 Linux, directory blocks lost their
+	// updates and the file system got corrupted.
+	FlushWrites();
+
 	//unique_lock instead of lock_guard as also used for cv
 	std::unique_lock ioWaitHandle(ioMutex);
 	//Set ioWrite false to prevent reading & writing at the same time
