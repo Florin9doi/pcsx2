@@ -213,25 +213,26 @@ static void ChecksumIt(u32& result, u32 offset, u32 size)
 //
 static void LoadExtraRom(const char* ext, u32 offset, u32 size)
 {
-	// Try first a basic extension concatenation (normally results in something like name.bin.rom1)
-	std::string Bios1(StringUtil::StdStringFromFormat("%s.%s", BiosPath.c_str(), ext));
-
-	s64 filesize;
-	if ((filesize = FileSystem::GetPathFileSize(Bios1.c_str())) <= 0)
+	// Try first a basic extension concatenation (normally results in something like name.bin.rom1),
+	// then the name properly extensioned (name.rom1). The case of the extension may differ (PSX dumps use .ROM1).
+	FileSystem::ManagedCFilePtr fp;
+	for (const std::string& name : {StringUtil::StdStringFromFormat("%s.%s", BiosPath.c_str(), ext), Path::ReplaceExtension(BiosPath, ext)})
 	{
-		// Try the name properly extensioned next (name.rom1)
-		Bios1 = Path::ReplaceExtension(BiosPath, ext);
-		if ((filesize = FileSystem::GetPathFileSize(Bios1.c_str())) <= 0)
-		{
-			Console.WriteLn(Color_Gray, "BIOS %s module not found, skipping...", ext);
-			return;
-		}
+		fp = FileSystem::OpenManagedCFileTryIgnoreCase(name.c_str(), "rb");
+		if (fp)
+			break;
+	}
+
+	const s64 filesize = fp ? FileSystem::FSize64(fp.get()) : 0;
+	if (filesize <= 0)
+	{
+		Console.WriteLn(Color_Gray, "BIOS %s module not found, skipping...", ext);
+		return;
 	}
 
 	BiosRom.resize(offset + size);
 
-	auto fp = FileSystem::OpenManagedCFileTryIgnoreCase(Bios1.c_str(), "rb");
-	if (!fp || std::fread(&BiosRom[offset], static_cast<size_t>(std::min<s64>(size, filesize)), 1, fp.get()) != 1)
+	if (std::fread(&BiosRom[offset], static_cast<size_t>(std::min<s64>(size, filesize)), 1, fp.get()) != 1)
 	{
 		Console.Warning("BIOS Warning: %s could not be read (permission denied?)", ext);
 		return;
