@@ -3807,9 +3807,7 @@ void MainWindow::populateLoadStateMenu(QMenu* menu, const QString& filename, con
 
 void MainWindow::populateSaveStateMenu(QMenu* menu, const QString& serial, quint32 crc)
 {
-	if (serial.isEmpty())
-		return;
-
+	// A disc without a serial (homebrew, PS2 Linux) has no slots, but it can still be saved to a file.
 	connect(menu->addAction(tr("Save To File...")), &QAction::triggered, [this]() {
 		const QString path = QDir::toNativeSeparators(QFileDialog::getSaveFileName(
 			this, tr("Select Save State File"), QString(), tr("Save States (*.p2s)")));
@@ -3818,6 +3816,9 @@ void MainWindow::populateSaveStateMenu(QMenu* menu, const QString& serial, quint
 
 		g_emu_thread->saveState(path);
 	});
+
+	if (serial.isEmpty())
+		return;
 
 	menu->addSeparator();
 
