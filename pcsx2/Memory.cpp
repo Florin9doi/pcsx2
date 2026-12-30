@@ -72,6 +72,16 @@ static u16 s_dve_regs[0xff];
 static bool s_ba_command_executing = false;
 static bool s_ba_error_detected = false;
 static u16 s_ba_current_reg = 0;
+
+// The video encoder (DVE) is an I2C device behind the registers at 0xba000000.
+static constexpr u16 DVE_I2C_WRITE = 0x42; // first byte is the register number, the others are its data
+static constexpr u16 DVE_I2C_READ = 0x43; // reads from the register selected by the last write
+static constexpr u8 DVE_REG_CHIP_ID = 0x7E;
+static constexpr u8 DVE_REG_CHIP_REVISION = 0x7F;
+// The kernels of the 2002 BIOSes wait forever for a known chip (0x1C or 0x28) when the DVD player sets its video mode.
+// 0x1C is the one which all kernels that check it know, the revision is a guess (0x20 is one the kernels compare with).
+static constexpr u16 DVE_CHIP_ID = 0x1C;
+static constexpr u16 DVE_CHIP_REVISION = 0x20;
 static bool s_extra_memory = false;
 
 namespace HostMemoryMap
@@ -280,27 +290,31 @@ void ba0W16(u32 mem, u16 value)
 		}
 		else if (s_ba[masked_mem] & 0x80) // Start executing
 		{
-			if (s_ba[0x2] == 0x43) // Write Mode
+			// 0x10->0x22 is a FIFO of 16 bit registers with one byte each.
+			const u32 size = s_ba[masked_mem] & 0xF;
+			if (s_ba[0x2] == DVE_I2C_WRITE)
 			{
-				int size = (s_ba[masked_mem] & 0xF);
-				s_ba_current_reg = s_ba[0x10];
-				size--;
+				if (size > 0)
+					s_ba_current_reg = s_ba[0x10] & 0xFF;
 
-				// 0x10->0x22 seems to be some sort of FIFO, with 0x10 generally being the register to read/write
-				for (int i = 0; i < size; i++)
+				for (u32 i = 1; i < size; i++)
 				{
-					s_dve_regs[s_ba_current_reg] = s_ba[0x12 + i];
+					const u16 reg = s_ba_current_reg++;
+					if (reg < std::size(s_dve_regs) && reg != DVE_REG_CHIP_ID && reg != DVE_REG_CHIP_REVISION)
+						s_dve_regs[reg] = s_ba[0x10 + i * 2] & 0xFF;
 				}
 
 				s_ba_command_executing = true;
 				s_ba_error_detected = false;
 			}
-			else if (s_ba[0x2] == 0x42) // Read Mode
+			else if (s_ba[0x2] == DVE_I2C_READ)
 			{
-				int size = (s_ba[masked_mem] & 0xF);
+				for (u32 i = 0; i < size; i++)
+				{
+					const u16 reg = s_ba_current_reg++;
+					s_ba[0x10 + i * 2] = (reg < std::size(s_dve_regs)) ? s_dve_regs[reg] : 0;
+				}
 
-				for (int i = 0; i < size; i++)
-					s_ba[0x10 + i] = s_dve_regs[s_ba_current_reg]; // Probably not right but we don't access the real regs, will be enough for now.
 				s_ba_command_executing = true;
 				s_ba_error_detected = false;
 			}
@@ -1161,8 +1175,8 @@ void memReset()
 	s_ba_current_reg = 0;
 
 	std::memset(s_dve_regs, 0, sizeof(s_dve_regs));
-
-	s_dve_regs[0x7e] = 0x1C; // Status register. 0x1C seems to be the value it's expecting for everything being OK.
+	s_dve_regs[DVE_REG_CHIP_ID] = DVE_CHIP_ID;
+	s_dve_regs[DVE_REG_CHIP_REVISION] = DVE_CHIP_REVISION;
 
 	// BIOS is included in eeMem, so it needs to be copied after zeroing.
 	std::memset(eeMem, 0, sizeof(*eeMem));

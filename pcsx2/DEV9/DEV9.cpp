@@ -857,7 +857,12 @@ void SpeedWrite(u32 addr, u16 value, int width)
 u8 DEV9read8(u32 addr)
 {
 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
-		return 0;
+	{
+		// The interface chip is part of the console, its revision can be read without an adapter. The EE kernel uses a byte read
+		// to find out how to access the video encoder, 2.14 to 2.16 hang in the DVD player without it.
+		// Drivers for the adapter use 16 bit reads, these still return 0 so that they don't look for one.
+		return (addr == DEV9_R_REV) ? 0x32 : 0;
+	}
 
 	if (addr >= ATA_DEV9_HDD_BASE && addr < ATA_DEV9_HDD_END)
 	{
