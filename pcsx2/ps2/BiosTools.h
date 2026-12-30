@@ -119,7 +119,8 @@ extern void ReadOSDConfigParames();
 extern bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone);
 extern bool IsBIOSAvailable(const std::string& full_path);
 
-extern bool LoadBIOS(bool prefer_arcade_bios = false);
+// override_path: a BIOS file which replaces the configured one (-biosfile).
+extern bool LoadBIOS(bool prefer_arcade_bios = false, const std::string& override_path = {});
 
 // Opens a file next to the loaded BIOS, named like it with another extension: <bios>.<ext> or <bios
 // without its extension>.<ext>, in any case. Used for ROM1/ROM2 and the PSX's XFROM and DVRP firmware.

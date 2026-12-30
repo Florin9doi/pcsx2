@@ -2171,6 +2171,7 @@ void QtHost::PrintCommandLineHelp(const std::string_view progname)
 	std::fprintf(stderr, "  -disc <path>: Uses the specified host DVD drive as a source.\n");
 	std::fprintf(stderr, "  -logfile <path>: Writes the application log to path instead of emulog.txt.\n");
 	std::fprintf(stderr, "  -bios: Starts the BIOS (System Menu/OSDSYS).\n");
+	std::fprintf(stderr, "  -biosfile <path>: Uses the specified BIOS file instead of the configured one.\n");
 	std::fprintf(stderr, "  -fastboot: Force fast boot for provided filename.\n");
 	std::fprintf(stderr, "  -slowboot: Force slow boot for provided filename.\n");
 	std::fprintf(stderr, "  -state <index>: Loads specified save state by index.\n");
@@ -2300,6 +2301,11 @@ bool QtHost::ParseCommandLineOptions(const QStringList& args, std::shared_ptr<VM
 			else if (CHECK_ARG(QStringLiteral("-bios")))
 			{
 				AutoBoot(autoboot)->source_type = CDVD_SourceType::NoDisc;
+				continue;
+			}
+			else if (CHECK_ARG_PARAM(QStringLiteral("-biosfile")))
+			{
+				AutoBoot(autoboot)->bios_override = (++it)->toStdString();
 				continue;
 			}
 			else if (CHECK_ARG(QStringLiteral("-fullscreen")))

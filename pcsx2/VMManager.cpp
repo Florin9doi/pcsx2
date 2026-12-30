@@ -1595,7 +1595,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	if (!GSDumpReplayer::IsReplayingDump())
 	{
 		Console.WriteLn("Loading BIOS...");
-		if (!LoadBIOS(s_is_python1))
+		if (!LoadBIOS(s_is_python1, boot_params.bios_override))
 		{
 			Error::SetStringFmt(error,
 				TRANSLATE_FS("VMManager",

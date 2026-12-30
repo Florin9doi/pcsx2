@@ -326,12 +326,21 @@ bool IsBIOSAvailable(const std::string& full_path)
 // Exceptions:
 //   BadStream - Thrown if the primary bios file (usually .bin) is not found, corrupted, etc.
 //
-bool LoadBIOS(bool prefer_arcade_bios)
+bool LoadBIOS(bool prefer_arcade_bios, const std::string& override_path)
 {
 	pxAssertMsg(eeMem->ROM, "PS2 system memory has not been initialized yet.");
 
 	std::string path;
-	if (prefer_arcade_bios)
+	if (!override_path.empty())
+	{
+		if (!FileSystem::FileExists(override_path.c_str()))
+		{
+			Console.Error("BIOS '%s' given on the command line does not exist.", override_path.c_str());
+			return false;
+		}
+		path = override_path;
+	}
+	else if (prefer_arcade_bios)
 	{
 		path = EmuConfig.FullpathToArcadeBios();
 		u32 bios_version, bios_region;
