@@ -72,6 +72,7 @@ namespace Pad
 		GunCon,
 		HyperBlaster,
 		DVDRemoteControl,
+		Train,
 		Count
 	};
 

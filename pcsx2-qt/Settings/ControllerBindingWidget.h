@@ -249,6 +249,18 @@ private:
 	Ui::ControllerBindingWidget_DVDRemoteControl m_ui;
 };
 
+/// Densha de GO! controller of the controller port. The widgets are created from the list of bindings.
+class ControllerBindingWidget_Train final : public ControllerBindingWidget_Base
+{
+	Q_OBJECT
+
+public:
+	ControllerBindingWidget_Train(ControllerBindingWidget* parent);
+	~ControllerBindingWidget_Train();
+
+	QIcon getIcon() const override;
+};
+
 /// Both light guns of the controller port. The widgets are created from the list of bindings.
 class ControllerBindingWidget_Lightgun final : public ControllerBindingWidget_Base
 {

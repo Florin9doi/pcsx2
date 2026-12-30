@@ -550,6 +550,7 @@ set(pcsx2PADSources
 	SIO/Pad/PadLightgun.cpp
 	SIO/Pad/PadNegcon.cpp
 	SIO/Pad/PadPopn.cpp
+	SIO/Pad/PadTrain.cpp
 	SIO/Pad/PadNotConnected.cpp
 )
 set(pcsx2PADHeaders
@@ -568,6 +569,7 @@ set(pcsx2PADHeaders
 	SIO/Pad/PadLightgun.h
 	SIO/Pad/PadNegcon.h
 	SIO/Pad/PadPopn.h
+	SIO/Pad/PadTrain.h
 	SIO/Pad/PadNotConnected.h
 	SIO/Pad/PadTypes.h
 )

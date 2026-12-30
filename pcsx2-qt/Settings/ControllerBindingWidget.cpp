@@ -17,6 +17,7 @@
 
 #include "pcsx2/Host.h"
 #include "pcsx2/SIO/Pad/Pad.h"
+#include "pcsx2/SIO/Pad/PadTrain.h"
 #include "pcsx2/SIO/Sio.h"
 
 #include "Settings/ControllerBindingWidget.h"
@@ -155,6 +156,10 @@ void ControllerBindingWidget::onTypeChanged()
 	else if (cinfo->type == Pad::ControllerType::DVDRemoteControl)
 	{
 		m_bindings_widget = new ControllerBindingWidget_DVDRemoteControl(this);
+	}
+	else if (cinfo->type == Pad::ControllerType::Train)
+	{
+		m_bindings_widget = new ControllerBindingWidget_Train(this);
 	}
 	else
 	{
@@ -1018,6 +1023,53 @@ ControllerBindingWidget_DVDRemoteControl::~ControllerBindingWidget_DVDRemoteCont
 QIcon ControllerBindingWidget_DVDRemoteControl::getIcon() const
 {
 	return QIcon::fromTheme("dvd-remote");
+}
+
+ControllerBindingWidget_Train::ControllerBindingWidget_Train(ControllerBindingWidget* parent)
+	: ControllerBindingWidget_Base(parent)
+{
+	QGroupBox* const handles = new QGroupBox(tr("Handles"), this);
+	QGroupBox* const buttons = new QGroupBox(tr("Buttons"), this);
+	QGridLayout* const handle_layout = new QGridLayout(handles);
+	QGridLayout* const button_layout = new QGridLayout(buttons);
+
+	QLabel* const hint = new QLabel(tr("Bind Power and Brake to analog axes, or use the buttons to move the handles by one notch."), handles);
+	hint->setWordWrap(true);
+	handle_layout->addWidget(hint, 0, 0, 1, 2);
+
+	int button_count = 0;
+	int handle_count = 0;
+	for (const InputBindingInfo& bi : Pad::GetControllerInfo(getControllerType())->bindings)
+	{
+		const bool is_button = (bi.bind_index >= PadTrain::PAD_A);
+		QGroupBox* const box = new QGroupBox(qApp->translate("Pad", bi.display_name), is_button ? buttons : handles);
+		InputBindingWidget* const widget = new InputBindingWidget(box);
+		widget->setObjectName(QString::fromUtf8(bi.name));
+		(new QVBoxLayout(box))->addWidget(widget);
+		if (is_button)
+		{
+			button_layout->addWidget(box, button_count / 2, button_count % 2);
+			button_count++;
+		}
+		else
+		{
+			handle_layout->addWidget(box, 1 + handle_count / 2, handle_count % 2);
+			handle_count++;
+		}
+	}
+
+	QGridLayout* const layout = new QGridLayout(this);
+	layout->addWidget(handles, 0, 0);
+	layout->addWidget(buttons, 0, 1);
+	layout->setRowStretch(1, 1);
+	initBindingWidgets();
+}
+
+ControllerBindingWidget_Train::~ControllerBindingWidget_Train() = default;
+
+QIcon ControllerBindingWidget_Train::getIcon() const
+{
+	return QIcon::fromTheme("train-line");
 }
 
 ControllerBindingWidget_Lightgun::ControllerBindingWidget_Lightgun(ControllerBindingWidget* parent)

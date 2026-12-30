@@ -12,6 +12,7 @@
 #include "SIO/Pad/PadLightgun.h"
 #include "SIO/Pad/PadNegcon.h"
 #include "SIO/Pad/PadPopn.h"
+#include "SIO/Pad/PadTrain.h"
 #include "SIO/Pad/PadNotConnected.h"
 #include "SIO/Sio.h"
 
@@ -284,6 +285,7 @@ static const Pad::ControllerInfo* s_controller_info[] = {
 	&PadGunCon::ControllerInfo,
 	&PadHyperBlaster::ControllerInfo,
 	&PadDVDRemoteControl::ControllerInfo,
+	&PadTrain::ControllerInfo,
 };
 
 const Pad::ControllerInfo* Pad::GetControllerInfo(Pad::ControllerType type)
@@ -544,6 +546,9 @@ PadBase* Pad::CreatePad(u8 unifiedSlot, ControllerType controllerType, size_t ej
 			break;
 		case ControllerType::DVDRemoteControl:
 			s_controllers[unifiedSlot] = std::make_unique<PadDVDRemoteControl>(unifiedSlot, ejectTicks);
+			break;
+		case ControllerType::Train:
+			s_controllers[unifiedSlot] = std::make_unique<PadTrain>(unifiedSlot, ejectTicks);
 			break;
 		default:
 			s_controllers[unifiedSlot] = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);
