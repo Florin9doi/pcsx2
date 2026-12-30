@@ -717,12 +717,21 @@ static void recBlockAliasMismatch()
 }
 
 // Checks that the delay slot of a branch in the last word of a TLB-mapped page is still what it was
-// when the branch was recompiled.
+// when the branch was recompiled. Returns 1 if it is, 0 if it changed (the block is thrown away), and 2
+// if its page isn't mapped: then the fetch of the slot raises the TLB exception (EPC is the branch, BD
+// set), the block itself stays valid. Under Linux the page of the slot drops out of the 48 entries all
+// the time, throwing the block away each time made the recompiler fill up and reset every few seconds.
 static u32 recCheckDelaySlot(u32 vaddr, u32 expected_code)
 {
 	u32 paddr;
-	if (vtlb_TranslateCodeAddress(vaddr, &paddr) != VTLB_CODE_OK)
-		return 0;
+	const int result = vtlb_TranslateCodeAddress(vaddr, &paddr);
+	if (result != VTLB_CODE_OK)
+	{
+		if (result == VTLB_CODE_NOT_MEMORY)
+			return 0;
+		recRaiseFetchFault(vaddr, result, true);
+		return 2;
+	}
 
 	return (*static_cast<const u32*>(PSM(paddr)) == expected_code);
 }
@@ -2955,6 +2964,8 @@ StartRecomp:
 		xFastCall((const void*)recCheckDelaySlot, startpc + 4, tlb_slot_code);
 		xTEST(eax, eax);
 		xJZ(DispatchBlockAlias);
+		xCMP(eax, 2);
+		xJE(DispatcherReg);
 	}
 
 	if (EmuConfig.Cpu.EnableEEInstructionCacheTiming)
