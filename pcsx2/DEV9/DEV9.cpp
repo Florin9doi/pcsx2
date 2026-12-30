@@ -561,6 +561,7 @@ void SpeedWrite(u32 addr, u16 value, int width)
 
 		case SPD_R_PIO_DIR:
 			DEV9_LOG("DEV9: SPD_R_PIO_DIR %dbit write %x", width, value);
+			dev9Ru16(addr) = value; // read back by the PSX software (default case of SpeedRead)
 
 			if ((value & 0xc0) != 0xc0)
 				return;
