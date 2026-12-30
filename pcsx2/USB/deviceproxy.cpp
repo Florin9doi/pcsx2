@@ -27,6 +27,7 @@
 #include "usb-lightgun/guncon2.h"
 #include "usb-perfect-pool-camera/perfect-pool-camera.h"
 #include "usb-python2/usb-python2.h"
+#include "usb-radio/usb-radio.h"
 
 RegisterDevice* RegisterDevice::registerDevice = nullptr;
 
@@ -123,6 +124,7 @@ void RegisterDevice::Register()
 	inst.Add(DEVTYPE_FLIGHTSTICK, new usb_pad::FlightStickDevice());
 	inst.Add(DEVTYPE_HEAD_TRACKER, new usb_pad::HeadTrackerDevice());
 	inst.Add(DEVTYPE_PACHISLOT, new usb_pad::PachiSlotDevice());
+	inst.Add(DEVTYPE_RADIO, new usb_radio::RadioDevice());
 }
 
 void RegisterDevice::Unregister()

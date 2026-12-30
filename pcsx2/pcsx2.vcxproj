@@ -577,6 +577,7 @@
     <ClCompile Include="USB\usb-pad\usb-buzz.cpp" />
     <ClCompile Include="USB\usb-pad\usb-flightstick.cpp" />
     <ClCompile Include="USB\usb-pad\usb-gametrak.cpp" />
+    <ClCompile Include="USB\usb-radio\usb-radio.cpp" />
     <ClCompile Include="USB\usb-pad\usb-pachislot.cpp" />
     <ClCompile Include="USB\usb-pad\usb-headtracker.cpp" />
     <ClCompile Include="USB\usb-pad\usb-pad-ff.cpp" />
@@ -1091,6 +1092,7 @@
     <ClInclude Include="USB\usb-pad\usb-buzz.h" />
     <ClInclude Include="USB\usb-pad\usb-flightstick.h" />
     <ClInclude Include="USB\usb-pad\usb-gametrak.h" />
+    <ClInclude Include="USB\usb-radio\usb-radio.h" />
     <ClInclude Include="USB\usb-pad\usb-pachislot.h" />
     <ClInclude Include="USB\usb-pad\usb-headtracker.h" />
     <ClInclude Include="USB\usb-pad\usb-pad-ff.h" />

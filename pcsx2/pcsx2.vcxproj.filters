@@ -244,6 +244,9 @@
     <Filter Include="System\Ps2\USB\usb-hub">
       <UniqueIdentifier>{c1b0a5de-4f39-4c7b-8a7e-2f6d90e3b815}</UniqueIdentifier>
     </Filter>
+    <Filter Include="System\Ps2\USB\usb-radio">
+      <UniqueIdentifier>{7d0f5a53-2f64-4b6e-9a40-c1f0a5d9e2b7}</UniqueIdentifier>
+    </Filter>
     <Filter Include="System\Ps2\USB\usb-link">
       <UniqueIdentifier>{3d1c7f4e-6a52-4b0e-9c86-51e2a7d9f308}</UniqueIdentifier>
     </Filter>
@@ -1303,6 +1306,9 @@
     </ClCompile>
     <ClCompile Include="USB\usb-pad\usb-pachislot.cpp">
       <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-radio\usb-radio.cpp">
+      <Filter>System\Ps2\USB\usb-radio</Filter>
     </ClCompile>
     <ClCompile Include="USB\usb-pad\usb-gametrak.cpp">
       <Filter>System\Ps2\USB\usb-pad</Filter>
@@ -2372,6 +2378,9 @@
     </ClInclude>
     <ClInclude Include="USB\usb-pad\usb-pachislot.h">
       <Filter>System\Ps2\USB\usb-pad</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-radio\usb-radio.h">
+      <Filter>System\Ps2\USB\usb-radio</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-pad\usb-gametrak.h">
       <Filter>System\Ps2\USB\usb-pad</Filter>

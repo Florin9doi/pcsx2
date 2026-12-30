@@ -463,6 +463,7 @@ set(pcsx2USBSources
 	USB/usb-printer/printer-sony.cpp
 	USB/usb-printer/usb-printer.cpp
 	USB/usb-psp/usb-psp.cpp
+	USB/usb-radio/usb-radio.cpp
 )
 
 # USB headers
@@ -524,6 +525,7 @@ set(pcsx2USBHeaders
 	USB/usb-printer/printer-protocol.h
 	USB/usb-printer/usb-printer.h
 	USB/usb-psp/usb-psp.h
+	USB/usb-radio/usb-radio.h
 )
 
 # Host PAD
