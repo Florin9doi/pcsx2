@@ -23,6 +23,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include "DEV9.h"
+#include "DVRP/DVRP.h"
 #include "Config.h"
 #include "smap.h"
 
@@ -194,6 +195,8 @@ s32 DEV9open()
 	if (EmuConfig.DEV9.EthEnable)
 		InitNet();
 
+	DVRP::Open();
+
 	isRunning = true;
 	return 0;
 }
@@ -205,6 +208,7 @@ void DEV9close()
 	dev9.dma_iop_ptr = nullptr;
 	dev9.ata->Close();
 	TermNet();
+	DVRP::Close();
 	isRunning = false;
 }
 
@@ -857,6 +861,9 @@ void SpeedWrite(u32 addr, u16 value, int width)
 
 u8 DEV9read8(u32 addr)
 {
+	if (DVRP::IsHostAddress(addr) && DVRP::IsActive())
+		return static_cast<u8>(DVRP::Read(addr, 8));
+
 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
 	{
 		// The interface chip is part of the console, its revision can be read without an adapter. The EE kernel uses a byte read
@@ -902,6 +909,9 @@ u8 DEV9read8(u32 addr)
 
 u16 DEV9read16(u32 addr)
 {
+	if (DVRP::IsHostAddress(addr) && DVRP::IsActive())
+		return static_cast<u16>(DVRP::Read(addr, 16));
+
 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
 		return 0;
 
@@ -943,6 +953,9 @@ u16 DEV9read16(u32 addr)
 
 u32 DEV9read32(u32 addr)
 {
+	if (DVRP::IsHostAddress(addr) && DVRP::IsActive())
+		return static_cast<u32>(DVRP::Read(addr, 32));
+
 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
 		return 0;
 
@@ -968,6 +981,12 @@ u32 DEV9read32(u32 addr)
 
 void DEV9write8(u32 addr, u8 value)
 {
+	if (DVRP::IsHostAddress(addr) && DVRP::IsActive())
+	{
+		DVRP::Write(addr, value, 8);
+		return;
+	}
+
 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
 		return;
 
@@ -1001,6 +1020,12 @@ void DEV9write8(u32 addr, u8 value)
 
 void DEV9write16(u32 addr, u16 value)
 {
+	if (DVRP::IsHostAddress(addr) && DVRP::IsActive())
+	{
+		DVRP::Write(addr, value, 16);
+		return;
+	}
+
 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
 		return;
 
@@ -1035,6 +1060,12 @@ void DEV9write16(u32 addr, u16 value)
 
 void DEV9write32(u32 addr, u32 value)
 {
+	if (DVRP::IsHostAddress(addr) && DVRP::IsActive())
+	{
+		DVRP::Write(addr, value, 32);
+		return;
+	}
+
 	if (!EmuConfig.DEV9.EthEnable && !EmuConfig.DEV9.HddEnable)
 		return;
 
@@ -1127,6 +1158,7 @@ void DEV9async(u32 cycles)
 {
 	smap_async(cycles);
 	dev9.ata->Async(cycles);
+	DVRP::Async();
 }
 
 void DEV9CheckChanges(const Pcsx2Config& old_config)

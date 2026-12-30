@@ -1,0 +1,155 @@
+// SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
+// SPDX-License-Identifier: GPL-3.0+
+
+#pragma once
+
+#include "FRCpu.h"
+
+#include <array>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+// The DVRP board of the PSX (DESR): a Fujitsu MB91301 (FR core) with SDRAM, the peripherals of the MB91301 and the
+// devices on its external bus. Only the parts that the firmware was seen to use are emulated.
+
+namespace DVRP
+{
+	class Board final : public FRBus
+	{
+	public:
+		static constexpr u32 SDRAM_BASE = 0x10000000;
+		static constexpr u32 SDRAM_SIZE = 8 * 1024 * 1024;
+		static constexpr u32 IRAM_BASE = 0x00010000;
+		static constexpr u32 IRAM_SIZE = 0x10000;
+		static constexpr u32 DRAM_BASE = 0x0003F000;
+		static constexpr u32 DRAM_SIZE = 0x1000;
+		// Parallel NOR flash on the external bus (16 bit, AMD command set, bottom boot: 8 x 8 KB, then 64 KB sectors).
+		// It holds the boot loader, two firmware banks and the settings. Needs proper testing: size and ID assumed.
+		static constexpr u32 FLASH_BASE = 0x00400000;
+		static constexpr u32 FLASH_SIZE = 4 * 1024 * 1024;
+
+		Board();
+		~Board() override;
+
+		// Loads a DVRP firmware file (.udm or .star, "DVRP" container): section 0 goes to SDRAM.
+		// Returns false and sets error if the file can't be used.
+		bool LoadFirmware(const std::vector<u8>& file, std::string* error);
+		bool HasFirmware() const { return m_firmware_loaded; }
+
+		void Reset();
+		void Run(s32 cycles);
+		// Run without touching the trace hook of the CPU.
+		void RunNoTraceSetup(s32 cycles);
+
+		FRCpu& GetCpu() { return m_cpu; }
+
+		// Logging of accesses to devices that aren't emulated.
+		bool log_unknown = true;
+		// Traces every instruction (very slow).
+		bool trace = false;
+		// Debugging: logs writes to [watch_start, watch_end).
+		u32 watch_start = 0, watch_end = 0;
+
+		// FRBus
+		u8 Read8(u32 addr) override;
+		u16 Read16(u32 addr) override;
+		u32 Read32(u32 addr) override;
+		void Write8(u32 addr, u8 value) override;
+		void Write16(u32 addr, u16 value) override;
+		void Write32(u32 addr, u32 value) override;
+		u16 Fetch16(u32 addr) override;
+
+		// Host interface: the registers that the IOP sees at 0x10004000 (offset 0x000-0x3FF). The FR side of the same
+		// mailbox is the ASIC at 0x01010000, with the same offsets for the command part (0x10-0x3C).
+		u16 HostRead(u32 offset);
+		void HostWrite(u32 offset, u16 value);
+		// Called when the interrupt line to the IOP changes.
+		void (*host_irq)(void* opaque, bool asserted) = nullptr;
+		void* host_opaque = nullptr;
+
+		u8* GetSDRAM() { return m_sdram.get(); }
+		u8* GetFlash() { return m_flash.get(); }
+
+		std::string Disassemble(u32 pc, u32* length);
+
+	private:
+		enum class Width
+		{
+			Byte = 1,
+			Half = 2,
+			Word = 4
+		};
+
+		u32 IORead(u32 addr, Width w);
+		void IOWrite(u32 addr, u32 value, Width w);
+		u8 IORead8(u32 addr);
+		void IOWrite8(u32 addr, u8 value);
+		u32 ExtRead(u32 addr, Width w);
+		void ExtWrite(u32 addr, u32 value, Width w);
+		void LogUnknown(const char* what, u32 addr, u32 value, Width w);
+		bool HostAsicRead(u32 addr, Width w, u32* value);
+		bool HostAsicWrite(u32 addr, u32 value, Width w);
+		void UpdateHostIrq();
+		void UpdateAsicIrq();
+		u16 FlashRead(u32 offset);
+		void FlashWrite(u32 offset, u16 value);
+
+		void UpdateInterrupts();
+		void StepTimers(s32 cycles);
+		void UartTx(u32 ch, u8 value);
+
+		static void TraceHook(void* opaque, u32 pc);
+		static void UndefinedHook(void* opaque, u32 pc, u16 opcode);
+
+		FRCpu m_cpu;
+		std::unique_ptr<u8[]> m_sdram;
+		std::unique_ptr<u8[]> m_flash;
+		u32 m_flash_cycle = 0; // position in the unlock sequence
+		bool m_flash_autoselect = false;
+		bool m_flash_erase_setup = false;
+		bool m_flash_program = false;
+		std::array<u8, IRAM_SIZE> m_iram = {};
+		std::array<u8, DRAM_SIZE> m_dram = {};
+		std::array<u8, 0x1000> m_io = {}; // 0x000-0xFFF, plain storage behind the emulated registers
+		std::array<u32, 10> m_dma_addr = {}; // DMASA0/DMADA0 ... DMASA4/DMADA4 at 0x1000
+
+		u32 m_entry = 0;
+		bool m_firmware_loaded = false;
+
+		struct Timer
+		{
+			u16 reload = 0;
+			u16 count = 0;
+			u16 control = 0;
+			s32 prescale = 0;
+		};
+		std::array<Timer, 3> m_timers;
+
+		std::array<std::string, 3> m_uart_line;
+
+		// Mailbox between the IOP and the DVRP.
+		struct Host
+		{
+			u16 cmd = 0;
+			std::deque<u16> args;
+			std::deque<u16> ret;
+			u16 cause = 0;
+			u16 intr_stat = 0; // to the IOP
+			u16 intr_mask = 0;
+			std::array<u16, 4> status = {}; // 0x30-0x3C
+			u32 asic_stat = 0; // ASIC interrupt status (FR 0x010100A4), bit 0 = command from the IOP
+			u32 asic_mask = 0; // FR 0x010100A8
+			bool irq = false;
+		} m_host;
+
+		// Registers of devices that aren't emulated: they read back what was written (byte granular).
+		std::map<u32, u8> m_ext_regs;
+
+		// Unknown device accesses already reported, by address and direction.
+		std::map<u64, u32> m_unknown_seen;
+		u32 m_unknown_reports = 0;
+	};
+} // namespace DVRP
