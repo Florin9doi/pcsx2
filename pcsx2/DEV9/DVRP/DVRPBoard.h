@@ -115,6 +115,7 @@ namespace DVRP
 		void UpdateInterrupts();
 		void StepTimers(s32 cycles);
 		void UartTx(u32 ch, u8 value);
+		void I2cControl(u32 ch, u8 value);
 
 		static void TraceHook(void* opaque, u32 pc);
 		static void UndefinedHook(void* opaque, u32 pc, u16 opcode);
@@ -144,6 +145,13 @@ namespace DVRP
 		std::array<Timer, 3> m_timers;
 
 		std::array<std::string, 3> m_uart_line;
+
+		struct I2c
+		{
+			s32 delay = 0; // CPU cycles until the current byte is on the bus (INT)
+			std::string log; // the bytes of the current transfer, for the log
+		};
+		std::array<I2c, 2> m_i2c;
 
 		// Mailbox between the IOP and the DVRP.
 		struct Host

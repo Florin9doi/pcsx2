@@ -26,6 +26,9 @@ namespace DVRP
 		IO_SODR0 = 0x061,
 		IO_SCR0 = 0x062,
 		IO_SMR0 = 0x063,
+		IO_IBCR0 = 0x094, // I2C interface, + 0x20 * channel
+		IO_IBSR0 = 0x095,
+		IO_IDAR0 = 0x09D,
 		IO_DMACA0 = 0x200, // + 8 * channel
 		IO_DMACR = 0x240,
 		IO_BSD0 = 0x3F0,
@@ -54,6 +57,24 @@ namespace DVRP
 		SSR_RDRF = 1 << 4,
 	};
 
+	enum : u8
+	{
+		IBCR_INT = 1 << 0,
+		IBCR_INTE = 1 << 1,
+		IBCR_MSS = 1 << 4,
+		IBCR_SCC = 1 << 5,
+		IBCR_BEIE = 1 << 6,
+		IBCR_BER = 1 << 7,
+		IBSR_ADT = 1 << 0,
+		IBSR_TRX = 1 << 3,
+		IBSR_LRB = 1 << 4,
+		IBSR_RSC = 1 << 6,
+		IBSR_BB = 1 << 7,
+	};
+
+	// One byte on the I2C bus (9 clocks). Needs proper testing: the bus clock is assumed to be about 100 kHz.
+	static constexpr s32 I2C_BYTE_CYCLES = 6000;
+
 	enum : u32
 	{
 		VEC_EXTINT0 = 16,
@@ -61,6 +82,7 @@ namespace DVRP
 		VEC_UART_RX0 = 27,
 		VEC_UART_TX0 = 30,
 		VEC_DMAC0 = 33,
+		VEC_I2C0 = 48,
 		VEC_DELAYED = 63,
 	};
 
@@ -136,6 +158,8 @@ namespace DVRP
 			m_io[IO_SCR0 + 8 * ch] = 0x04;
 		}
 		m_io[IO_RSRR] = 0x80; // power-on reset
+		for (I2c& i : m_i2c)
+			i = {};
 		m_host = {};
 		m_ata.Reset();
 		m_ata_irq = false;
@@ -429,6 +453,14 @@ namespace DVRP
 			return;
 		}
 
+		if (addr == IO_IBCR0 || addr == IO_IBCR0 + 0x20)
+		{
+			I2cControl((addr - IO_IBCR0) / 0x20, value);
+			return;
+		}
+		if (addr == IO_IBSR0 || addr == IO_IBSR0 + 0x20)
+			return; // read only
+
 		if (addr >= IO_SSR0 && addr < IO_SSR0 + 3 * 8)
 		{
 			const u32 ch = (addr - IO_SSR0) / 8;
@@ -455,6 +487,56 @@ namespace DVRP
 
 
 		m_io[addr] = value;
+	}
+
+	// I2C interface, master mode only. There are no devices behind it: every byte is acknowledged and reads give 0.
+	// The firmware of v1 sets the audio input with it (device 96h), without an acknowledge the command fails.
+	// Needs proper testing: the devices and what they answer are unknown.
+	void Board::I2cControl(u32 ch, u8 value)
+	{
+		I2c& i2c = m_i2c[ch];
+		u8& ibcr = m_io[IO_IBCR0 + 0x20 * ch];
+		u8& ibsr = m_io[IO_IBSR0 + 0x20 * ch];
+		u8& idar = m_io[IO_IDAR0 + 0x20 * ch];
+		const u8 old = ibcr;
+		// INT and BER are cleared by writing 0, SCC (repeated start) reads as 0.
+		ibcr = static_cast<u8>((value & ~(IBCR_SCC | IBCR_INT | IBCR_BER)) | (old & value & (IBCR_INT | IBCR_BER)));
+
+		auto start = [&](bool repeated) {
+			if (!repeated)
+				i2c.log.clear();
+			i2c.log += fmt::format(" {}{:02x}", repeated ? "Sr " : "S ", idar);
+			ibsr = static_cast<u8>((ibsr & ~(IBSR_TRX | IBSR_LRB | IBSR_RSC)) | IBSR_BB | IBSR_ADT |
+								   ((idar & 1) ? 0 : IBSR_TRX) | (repeated ? IBSR_RSC : 0));
+			ibcr &= ~IBCR_INT;
+			i2c.delay = I2C_BYTE_CYCLES;
+		};
+
+		if (!(old & IBCR_MSS) && (value & IBCR_MSS))
+			start(false);
+		else if ((old & IBCR_MSS) && (value & IBCR_MSS) && (value & IBCR_SCC))
+			start(true);
+		else if ((old & IBCR_MSS) && !(value & IBCR_MSS))
+		{
+			ibsr &= ~(IBSR_BB | IBSR_TRX | IBSR_ADT | IBSR_RSC | IBSR_LRB);
+			ibcr &= ~IBCR_INT;
+			i2c.delay = 0;
+			DVRP_DEVLOG("DVRP: I2C{}:{} P", ch, i2c.log);
+		}
+		else if ((old & IBCR_MSS) && (old & IBCR_INT) && !(value & IBCR_INT))
+		{
+			// next byte
+			ibsr &= ~(IBSR_ADT | IBSR_RSC | IBSR_LRB);
+			if (ibsr & IBSR_TRX)
+				i2c.log += fmt::format(" {:02x}", idar);
+			else
+			{
+				idar = 0;
+				i2c.log += " <00";
+			}
+			i2c.delay = I2C_BYTE_CYCLES;
+		}
+		UpdateInterrupts();
 	}
 
 	void Board::UartTx(u32 ch, u8 value)
@@ -508,6 +590,16 @@ namespace DVRP
 				}
 			}
 		}
+		for (u32 ch = 0; ch < m_i2c.size(); ch++)
+		{
+			I2c& i2c = m_i2c[ch];
+			if (i2c.delay > 0 && (i2c.delay -= cycles) <= 0)
+			{
+				i2c.delay = 0;
+				m_io[IO_IBCR0 + 0x20 * ch] |= IBCR_INT;
+				changed = true;
+			}
+		}
 		if (changed)
 			UpdateInterrupts();
 	}
@@ -546,6 +638,12 @@ namespace DVRP
 			const u32 dss = (b >> 16) & 7;
 			if (dss == DSS_END ? (b & DMACB_EDIE) : (dss && (b & DMACB_ERIE)))
 				request(VEC_DMAC0 + ch);
+		}
+		for (u32 ch = 0; ch < m_i2c.size(); ch++)
+		{
+			const u8 ibcr = m_io[IO_IBCR0 + 0x20 * ch];
+			if (((ibcr & IBCR_INT) && (ibcr & IBCR_INTE)) || ((ibcr & IBCR_BER) && (ibcr & IBCR_BEIE)))
+				request(VEC_I2C0 + ch);
 		}
 		if (m_io[IO_DICR] & 1)
 			request(VEC_DELAYED);
