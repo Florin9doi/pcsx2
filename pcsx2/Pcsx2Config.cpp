@@ -1830,6 +1830,9 @@ Pcsx2Config::SecurityOptions::SecurityOptions()
 	NvRamFile = "";
 	ILinkIdFile = "";
 	MechaconFirmwareFile = "";
+	DvdRomFile = "";
+	XFromFile = "";
+	DvrpFirmwareFile = "";
 	MgKeyStoreMode = SecurityKeyStoreMode::Retail;
 }
 
@@ -1863,6 +1866,9 @@ void Pcsx2Config::SecurityOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapEntry(NvRamFile);
 	SettingsWrapEntry(ILinkIdFile);
 	SettingsWrapEntry(MechaconFirmwareFile);
+	SettingsWrapEntry(DvdRomFile);
+	SettingsWrapEntry(XFromFile);
+	SettingsWrapEntry(DvrpFirmwareFile);
 
 	SettingsWrapParsedEnum(MgKeyStoreMode, "MgKeyStoreMode", &ParseSecurityKeyStoreMode, &GetSecurityKeyStoreModeName);
 }
@@ -1875,7 +1881,8 @@ bool Pcsx2Config::SecurityOptions::operator!=(const SecurityOptions& right) cons
 bool Pcsx2Config::SecurityOptions::operator==(const SecurityOptions& right) const
 {
 	return OpEqu(MgChallengeIvFile) && OpEqu(MgCardKeyStoreFile) && OpEqu(MgEncryptedKeyStoreFile) && OpEqu(MgKeyStoreKeyFile) &&
-		OpEqu(ArcadeKelfOverrideKbitFile) && OpEqu(ArcadeKelfOverrideKcFile) && OpEqu(NvRamFile) && OpEqu(ILinkIdFile) && OpEqu(MechaconFirmwareFile) && OpEqu(MgKeyStoreMode);
+		OpEqu(ArcadeKelfOverrideKbitFile) && OpEqu(ArcadeKelfOverrideKcFile) && OpEqu(NvRamFile) && OpEqu(ILinkIdFile) && OpEqu(MechaconFirmwareFile) &&
+		OpEqu(DvdRomFile) && OpEqu(XFromFile) && OpEqu(DvrpFirmwareFile) && OpEqu(MgKeyStoreMode);
 }
 
 Pcsx2Config::FilenameOptions::FilenameOptions()

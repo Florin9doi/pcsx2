@@ -1469,6 +1469,9 @@
     <ClCompile Include="ps2\BiosTools.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
+    <ClCompile Include="ps2\ConsoleModels.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
     <ClCompile Include="PerformanceMetrics.cpp">
       <Filter>Tools</Filter>
     </ClCompile>
@@ -1860,6 +1863,9 @@
       <Filter>System\Ps2\Include</Filter>
     </ClInclude>
     <ClInclude Include="ps2\BiosTools.h">
+      <Filter>System\Ps2\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="ps2\ConsoleModels.h">
       <Filter>System\Ps2\Include</Filter>
     </ClInclude>
     <ClInclude Include="MemoryTypes.h">

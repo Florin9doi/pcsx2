@@ -150,6 +150,8 @@
     <ClCompile Include="Debugger\Memory\SavedAddressesModel.cpp" />
     <ClCompile Include="Debugger\Memory\SavedAddressesView.cpp" />
     <ClCompile Include="Settings\BIOSSettingsWidget.cpp" />
+    <ClCompile Include="Settings\EEPROMEditorDialog.cpp" />
+    <ClCompile Include="Settings\FirmwareSettingsWidget.cpp" />
     <ClCompile Include="Settings\ControllerBindingWidget.cpp" />
     <ClCompile Include="Settings\IModeSettingsWidget.cpp" />
     <ClCompile Include="Settings\USBPassthroughWidget.cpp" />
@@ -206,6 +208,8 @@
     <QtMoc Include="Settings\InterfaceSettingsWidget.h" />
     <QtMoc Include="Settings\GameListSettingsWidget.h" />
     <QtMoc Include="Settings\BIOSSettingsWidget.h" />
+    <QtMoc Include="Settings\EEPROMEditorDialog.h" />
+    <QtMoc Include="Settings\FirmwareSettingsWidget.h" />
     <QtMoc Include="Settings\EmulationSettingsWidget.h" />
     <QtMoc Include="Settings\GraphicsSettingsWidget.h" />
     <QtMoc Include="Settings\OSDSettingsWidget.h" />

@@ -1084,6 +1084,7 @@ set(pcsx2LinuxHeaders
 # ps2 sources
 set(pcsx2ps2Sources
 	ps2/BiosTools.cpp
+	ps2/ConsoleModels.cpp
 	ps2/pgif.cpp
 	ps2/Iop/IopHwRead.cpp
 	ps2/Iop/IopHwWrite.cpp
@@ -1092,6 +1093,7 @@ set(pcsx2ps2Sources
 # ps2 headers
 set(pcsx2ps2Headers
 	ps2/BiosTools.h
+	ps2/ConsoleModels.h
 	ps2/eeHwTraceLog.inl
 	ps2/pgif.h
 	ps2/HwInternal.h

@@ -74,13 +74,13 @@ void FLASHinit()
 	ctrl = FLASH_PP_READY;
 
 	// XFROM image with the spare area: 528 bytes per page (CARD_SIZE_ECC), named like the BIOS
-	// (<bios>.xfrom, the PSX loads its OSD from it). Writes stay in memory.
+	// (<bios>.xfrom, the PSX loads its OSD from it) or set in [Security] XFromFile. Writes stay in memory.
 	memset(file, 0xFF, CARD_SIZE_ECC);
 	std::string path;
-	const FileSystem::ManagedCFilePtr fp = OpenBiosCompanionFile("xfrom", &path);
+	const FileSystem::ManagedCFilePtr fp = OpenBiosFileSetting(EmuConfig.Security.XFromFile, "xfrom", &path);
 	if (!fp)
 	{
-		XFROM_LOG("DEV9: No flash image next to the BIOS (.xfrom).");
+		XFROM_LOG("DEV9: No flash image (.xfrom next to the BIOS or XFromFile).");
 		return;
 	}
 	const size_t ret = std::fread(file, 1, CARD_SIZE_ECC, fp.get());

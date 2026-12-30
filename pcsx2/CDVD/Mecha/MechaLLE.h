@@ -25,6 +25,12 @@ namespace MechaLLE
 	// Runs one S-command. Returns the number of result bytes (at most 16), or -1 if the firmware didn't answer.
 	int SCommand(u8 cmd, const u8* params, int param_count, u8* result);
 
+	// Region code of a Dragon EEPROM (`nvram`, 1 KB), encrypted with key 508 of the encrypted key store `eks`.
+	// Bits: 0 Japan, 1 USA, 2 Europe, 3 Oceania, 4 Asia, 5 Russia, 6 China, 7 Mexico, 16 development, 17 retail keys
+	// on development, 18 arcade, 19 prototype. Read returns false if there is no valid code.
+	bool ReadRegionCode(const u8* nvram, const u16* eks, u32* flags);
+	void WriteRegionCode(u8* nvram, const u16* eks, u32 flags);
+
 	// Copies the EEPROM into `nvram` if the firmware wrote to it since the last call. Returns true if it did.
 	bool SyncEEPROM(u8* nvram);
 } // namespace MechaLLE

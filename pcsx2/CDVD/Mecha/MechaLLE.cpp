@@ -8,6 +8,8 @@
 #include "Common.h"
 #include "Config.h"
 #include "R3000A.h"
+#include "ps2/BiosTools.h"
+#include "ps2/ConsoleModels.h"
 
 #include "common/Console.h"
 #include "common/FileSystem.h"
@@ -124,9 +126,26 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 {
 	Close();
 
-	const std::string& path = EmuConfig.Security.MechaconFirmwareFile;
+	std::string path = EmuConfig.Security.MechaconFirmwareFile;
 	if (path.empty())
 		return false;
+	if (path == MECHA_FIRMWARE_AUTO)
+	{
+		bool guessed = false;
+		const ConsoleModels::Model* model = ConsoleModels::FindModel(BiosRomver, &guessed);
+		path = model ? ConsoleModels::FindAutoMechaFirmware(*model, EmuFolders::Bios) : std::string();
+		if (path.empty())
+		{
+			Console.WriteLn("MechaCon: no firmware for this BIOS (%s) in the BIOS folder, using the high level emulation.",
+				model ? model->mecha_firmware : "unknown model");
+			return false;
+		}
+		Console.WriteLn("MechaCon: using %s%s.", Path::GetFileName(path).data(), guessed ? " (model guessed from the BIOS version)" : "");
+	}
+	else
+	{
+		path = GetBiosFolderFilePath(path);
+	}
 
 	std::optional<std::vector<u8>> data = FileSystem::ReadBinaryFile(path.c_str());
 	if (!data.has_value())
@@ -206,6 +225,16 @@ void MechaLLE::Close()
 {
 	s_dragon.reset();
 	s_version = 0;
+}
+
+bool MechaLLE::ReadRegionCode(const u8* nvram, const u16* eks, u32* flags)
+{
+	return ReadRegionFlags(nvram, eks, flags);
+}
+
+void MechaLLE::WriteRegionCode(u8* nvram, const u16* eks, u32 flags)
+{
+	WriteRegionFlags(nvram, eks, flags);
 }
 
 bool MechaLLE::IsActive()

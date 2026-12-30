@@ -12,6 +12,7 @@
 #include "Common.h"
 #include "BiosTools.h"
 #include "Config.h"
+#include "ps2/ConsoleModels.h"
 
 static constexpr u32 MIN_BIOS_SIZE = 4 * _1mb;
 static constexpr u32 MAX_BIOS_SIZE = 8 * _1mb;
@@ -71,6 +72,7 @@ std::string BiosDescription;
 std::string BiosZone;
 std::string BiosSerial;
 std::string BiosPath;
+std::string BiosRomver;
 BiosDebugInformation CurrentBiosInformation;
 std::vector<u8> BiosRom;
 
@@ -101,7 +103,17 @@ void ReadOSDConfigParames()
 	configParams2.language = configParams1.language;
 }
 
-static bool LoadBiosVersion(std::FILE* fp, u32& version, std::string& description, u32& region, std::string& zone, std::string& serial)
+bool BiosRomverIsPSX(std::string_view romver)
+{
+	// The table knows the debug BIOS 1.80 of the DTL-H50009, which isn't a PSX.
+	if (const ConsoleModels::Model* model = ConsoleModels::FindModel(romver))
+		return (model->flags & ConsoleModels::MODEL_DESR) != 0;
+	// The PSX (DESR) BIOS versions are 1.80 and 2.10.
+	return romver.starts_with("0180") || romver.starts_with("0210");
+}
+
+static bool LoadBiosVersion(std::FILE* fp, u32& version, std::string& description, u32& region, std::string& zone, std::string& serial,
+	std::string* romver_out = nullptr)
 {
 	romdir rd;
 	for (u32 i = 0; i < 512 * 1024; i++)
@@ -159,6 +171,8 @@ static bool LoadBiosVersion(std::FILE* fp, u32& version, std::string& descriptio
 
 	if (foundRomVer)
 	{
+		if (romver_out)
+			*romver_out = romver;
 		switch (romver[4])
 		{
 			// clang-format off
@@ -192,8 +206,7 @@ static bool LoadBiosVersion(std::FILE* fp, u32& version, std::string& descriptio
 
 		char vermaj[3] = {romver[0], romver[1], 0};
 		char vermin[3] = {romver[2], romver[3], 0};
-		// The PSX (DESR) BIOS versions are 1.80 and 2.10, no other model uses them.
-		const bool psx = (std::memcmp(romver, "0180", 4) == 0 || std::memcmp(romver, "0210", 4) == 0);
+		const bool psx = BiosRomverIsPSX(romver);
 		description = StringUtil::StdStringFromFormat("%-7s v%s.%s(%c%c/%c%c/%c%c%c%c)  %-7s %s",
 			zone.c_str(),
 			vermaj, vermin,
@@ -258,9 +271,32 @@ FileSystem::ManagedCFilePtr OpenBiosCompanionFile(const char* ext, std::string* 
 	return {};
 }
 
-static void LoadExtraRom(const char* ext, u32 offset, u32 size)
+std::string GetBiosFolderFilePath(const std::string& name)
 {
-	FileSystem::ManagedCFilePtr fp = OpenBiosCompanionFile(ext);
+	if (name.empty() || Path::IsAbsolute(name))
+		return name;
+	return Path::Combine(EmuFolders::Bios, name);
+}
+
+FileSystem::ManagedCFilePtr OpenBiosFileSetting(const std::string& setting, const char* ext, std::string* path)
+{
+	if (setting.empty())
+		return OpenBiosCompanionFile(ext, path);
+	if (setting == BIOS_FILE_NONE)
+		return {};
+
+	std::string name = GetBiosFolderFilePath(setting);
+	FileSystem::ManagedCFilePtr fp = FileSystem::OpenManagedCFileTryIgnoreCase(name.c_str(), "rb");
+	if (!fp)
+		Console.Error("BIOS: can't open '%s' (%s).", name.c_str(), ext);
+	else if (path)
+		*path = std::move(name);
+	return fp;
+}
+
+static void LoadExtraRom(const char* ext, u32 offset, u32 size, const std::string& setting = {})
+{
+	FileSystem::ManagedCFilePtr fp = OpenBiosFileSetting(setting, ext);
 
 	const s64 filesize = fp ? FileSystem::FSize64(fp.get()) : 0;
 	if (filesize <= 0)
@@ -321,7 +357,7 @@ static std::string FindBiosImage()
 	return std::string();
 }
 
-bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone)
+bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone, std::string* romver)
 {
 	std::string serial;
 	const auto fp = FileSystem::OpenManagedCFile(filename, "rb");
@@ -330,7 +366,7 @@ bool IsBIOS(const char* filename, u32& version, std::string& description, u32& r
 
 	// FPS2BIOS is smaller and of variable size
 	//if (inway.Length() < 512*1024) return false;
-	return LoadBiosVersion(fp.get(), version, description, region, zone, serial);
+	return LoadBiosVersion(fp.get(), version, description, region, zone, serial, romver);
 }
 
 bool IsBIOSAvailable(const std::string& full_path)
@@ -411,8 +447,14 @@ bool LoadBIOS(bool prefer_arcade_bios, const std::string& override_path)
 	if (filesize <= 0)
 		return false;
 
-	LoadBiosVersion(fp.get(), BiosVersion, BiosDescription, BiosRegion, BiosZone, BiosSerial);
-	BiosIsPSX = (BiosVersion == 0x150 || BiosVersion == 0x20A); // ROMVER 0180 or 0210
+	BiosRomver.clear();
+	LoadBiosVersion(fp.get(), BiosVersion, BiosDescription, BiosRegion, BiosZone, BiosSerial, &BiosRomver);
+	BiosIsPSX = BiosRomverIsPSX(BiosRomver);
+	if (const ConsoleModels::Model* model = ConsoleModels::FindModel(BiosRomver))
+	{
+		Console.WriteLn("BIOS: %s console %s (MechaCon %s, firmware %s).", ConsoleModels::GetKindName(model->kind), model->models,
+			model->mecha_chip, model->mecha_firmware);
+	}
 	if (GetHardwareProfile() != HardwareProfile::Retail)
 		Console.WriteLn("BIOS: hardware profile %s.", GetHardwareProfileName(GetHardwareProfile()));
 
@@ -437,7 +479,7 @@ bool LoadBIOS(bool prefer_arcade_bios, const std::string& override_path)
 
 	//injectIRX("host.irx");	//not fully tested; still buggy
 
-	LoadExtraRom("rom1", Ps2MemSize::Rom, Ps2MemSize::Rom1);
+	LoadExtraRom("rom1", Ps2MemSize::Rom, Ps2MemSize::Rom1, EmuConfig.Security.DvdRomFile);
 	LoadExtraRom("rom2", Ps2MemSize::Rom + Ps2MemSize::Rom1, Ps2MemSize::Rom2);
 	return true;
 }

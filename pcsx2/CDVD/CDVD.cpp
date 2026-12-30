@@ -325,7 +325,7 @@ static std::string cdvdGetNVRAMPath()
 {
 	if (!EmuConfig.Security.NvRamFile.empty())
 	{
-		return EmuConfig.Security.NvRamFile;
+		return GetBiosFolderFilePath(EmuConfig.Security.NvRamFile);
 	}
 	return Path::ReplaceExtension(BiosPath, "nvm");
 }

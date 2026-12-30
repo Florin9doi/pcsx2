@@ -6,6 +6,7 @@
 
 #include "DEV9/ATA/ATA.h"
 #include "DEV9/DEV9.h"
+#include "Config.h"
 #include "R3000A.h"
 #include "ps2/BiosTools.h"
 
@@ -133,12 +134,12 @@ namespace DVRP
 		if (!BiosIsPSX)
 			return;
 
-		// The firmware is named like the BIOS: <bios>.dvrp (a .udm or .star file).
+		// The firmware is named like the BIOS: <bios>.dvrp (a .udm or .star file), or set in [Security] DvrpFirmwareFile.
 		std::string path;
-		const FileSystem::ManagedCFilePtr fp = OpenBiosCompanionFile("dvrp", &path);
+		const FileSystem::ManagedCFilePtr fp = OpenBiosFileSetting(EmuConfig.Security.DvrpFirmwareFile, "dvrp", &path);
 		if (!fp)
 		{
-			Console.Warning("DVRP: no firmware next to the BIOS (.dvrp), the DVRP is not emulated.");
+			Console.Warning("DVRP: no firmware (.dvrp next to the BIOS or DvrpFirmwareFile), the DVRP is not emulated.");
 			return;
 		}
 		const std::optional<std::vector<u8>> data = FileSystem::ReadBinaryFile(fp.get());

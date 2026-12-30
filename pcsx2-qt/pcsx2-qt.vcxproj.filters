@@ -52,6 +52,12 @@
     <ClCompile Include="Settings\BIOSSettingsWidget.cpp">
       <Filter>Settings</Filter>
     </ClCompile>
+    <ClCompile Include="Settings\EEPROMEditorDialog.cpp">
+      <Filter>Settings</Filter>
+    </ClCompile>
+    <ClCompile Include="Settings\FirmwareSettingsWidget.cpp">
+      <Filter>Settings</Filter>
+    </ClCompile>
     <ClCompile Include="Settings\EmulationSettingsWidget.cpp">
       <Filter>Settings</Filter>
     </ClCompile>
@@ -338,6 +344,12 @@
     <QtMoc Include="MainWindow.h" />
     <QtMoc Include="DisplayWidget.h" />
     <QtMoc Include="Settings\BIOSSettingsWidget.h">
+      <Filter>Settings</Filter>
+    </QtMoc>
+    <QtMoc Include="Settings\EEPROMEditorDialog.h">
+      <Filter>Settings</Filter>
+    </QtMoc>
+    <QtMoc Include="Settings\FirmwareSettingsWidget.h">
       <Filter>Settings</Filter>
     </QtMoc>
     <QtMoc Include="Settings\EmulationSettingsWidget.h">

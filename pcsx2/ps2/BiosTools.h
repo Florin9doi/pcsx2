@@ -6,6 +6,7 @@
 #include "common/FileSystem.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 const u32 ThreadListInstructions[3] =
@@ -122,6 +123,7 @@ extern std::string BiosZone;
 // 20010704-160707 can be used as unique ID for Bios
 extern std::string BiosSerial;
 extern std::string BiosPath;
+extern std::string BiosRomver; // ROMVER of the loaded BIOS, like 0160EC20020426
 
 // Copies of the BIOS ROM. Because the EE can write to the ROM area, we need to copy it on reset.
 // If we ever support read-only physical mappings, we can remove this.
@@ -129,7 +131,10 @@ extern std::vector<u8> BiosRom;
 
 extern void ReadOSDConfigParames();
 
-extern bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone);
+extern bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone,
+	std::string* romver = nullptr);
+// Whether a BIOS with this ROMVER belongs to a PSX (DESR).
+extern bool BiosRomverIsPSX(std::string_view romver);
 extern bool IsBIOSAvailable(const std::string& full_path);
 
 // override_path: a BIOS file which replaces the configured one (-biosfile).
@@ -275,3 +280,11 @@ constexpr const char* TimeZoneLocations[128][2] = {
 	{"South Korea", "Seoul"},														// [127]
 };
 // clang-format on
+
+// Settings of files which belong to the BIOS ([Security] DvdRomFile, XFromFile, DvrpFirmwareFile, NvRamFile):
+// empty = the companion file next to the BIOS, BIOS_FILE_NONE = no file, else a path (relative ones are in the BIOS folder).
+static constexpr const char* BIOS_FILE_NONE = "none";
+// [Security] MechaconFirmwareFile: a firmware from the BIOS folder which fits the model of the BIOS.
+static constexpr const char* MECHA_FIRMWARE_AUTO = "auto";
+extern std::string GetBiosFolderFilePath(const std::string& name);
+extern FileSystem::ManagedCFilePtr OpenBiosFileSetting(const std::string& setting, const char* ext, std::string* path = nullptr);

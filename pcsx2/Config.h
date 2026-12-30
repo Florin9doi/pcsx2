@@ -1442,6 +1442,10 @@ struct Pcsx2Config
 		std::string NvRamFile;
 		std::string ILinkIdFile;
 		std::string MechaconFirmwareFile; // Dragon (5.xx/6.xx) dump: S-commands run on it instead of the HLE
+		// Files of the BIOS: empty = named like the BIOS, "none" = no file, else a path (relative to the BIOS folder).
+		std::string DvdRomFile; // ROM1
+		std::string XFromFile; // PSX only
+		std::string DvrpFirmwareFile; // PSX only
 
 		SecurityKeyStoreMode MgKeyStoreMode;
 
