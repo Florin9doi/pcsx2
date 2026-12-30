@@ -6,6 +6,7 @@
 #include "pcsx2/Config.h"
 
 #include "ui_FireWireDeviceWidget.h"
+#include "ui_FireWireBindingWidget_Python1.h"
 
 #include <QtGui/QIcon>
 #include <QtCore/QString>
@@ -33,6 +34,7 @@ private Q_SLOTS:
 	void onClearBindingsClicked();
 
 private:
+	void populatePages();
 	void updateHeaderToolButtons();
 	void initializeBindingWidgets();
 	void reloadBindingWidgets();

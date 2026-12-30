@@ -78,6 +78,7 @@ target_sources(pcsx2-qt PRIVATE
 	Settings/ControllerBindingWidget.cpp
 	Settings/ControllerBindingWidget.h
 	Settings/ControllerBindingWidget.ui
+	Settings/FireWireBindingWidget_Python1.ui
 	Settings/FireWireDeviceWidget.cpp
 	Settings/FireWireDeviceWidget.h
 	Settings/FireWireDeviceWidget.ui

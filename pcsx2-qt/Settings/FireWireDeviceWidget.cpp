@@ -27,13 +27,9 @@ FireWireDeviceWidget::FireWireDeviceWidget(QWidget* parent, ControllerSettingsWi
 	, m_port_number(port)
 {
 	m_ui.setupUi(this);
-	m_ui.groupBox->setTitle(tr("Firewire Dev %1").arg(port + 1));
+	m_ui.groupBox->setTitle(tr("i.LINK Dev %1").arg(port + 1));
 	
-	m_device_type = m_dialog->getStringValue(m_config_section.c_str(), "Type", "None");
-	m_bindings_widget = m_ui.bindingsPage;
-	m_ui.stackedWidget->setCurrentWidget(m_bindings_widget);
-
-	initializeBindingWidgets();
+	populatePages();
 
 	connect(m_ui.bindings, &QPushButton::clicked, this, &FireWireDeviceWidget::onBindingsClicked);
 	connect(m_ui.automaticBinding, &QPushButton::clicked, this, &FireWireDeviceWidget::onAutomaticBindingClicked);
@@ -58,6 +54,28 @@ QIcon FireWireDeviceWidget::getIcon() const
 	}
 
 	return QIcon::fromTheme("keyboardmania-line");
+}
+
+void FireWireDeviceWidget::populatePages()
+{
+	m_device_type = m_dialog->getStringValue(m_config_section.c_str(), "Type", "None");
+	m_ui.deviceLabel->setText(QString::fromUtf8(m_device_type));
+	
+	if (m_bindings_widget)
+	{
+		m_ui.stackedWidget->removeWidget(m_bindings_widget);
+		delete m_bindings_widget;
+		m_bindings_widget = nullptr;
+	}
+
+	if (m_device_type == "KonamiPython1")
+	{
+		m_bindings_widget = new QWidget(this);
+		Ui::FireWireBindingWidget_Python1().setupUi(m_bindings_widget);
+		m_ui.stackedWidget->addWidget(m_bindings_widget);
+		m_ui.stackedWidget->setCurrentWidget(m_bindings_widget);
+		initializeBindingWidgets();
+	}
 }
 
 void FireWireDeviceWidget::updateHeaderToolButtons()

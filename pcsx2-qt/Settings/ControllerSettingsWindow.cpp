@@ -506,7 +506,7 @@ void ControllerSettingsWindow::createWidgets()
 		const QString display_name(qApp->translate("Firewire", FireWire::GetDeviceName(dtype)));
 
 		QListWidgetItem* item = new QListWidgetItem();
-		item->setText(tr("Firewire Dev %1\n%2").arg(port + 1).arg(display_name));
+		item->setText(tr("i.LINK Dev %1\n%2").arg(port + 1).arg(display_name));
 		item->setIcon(m_firewire_binding[port]->getIcon());
 		item->setData(Qt::UserRole, QVariant(static_cast<u32>(MAX_PORTS) + static_cast<u32>(USB::NUM_PORTS) + port));
 		m_ui.settingsCategory->addItem(item);

@@ -628,6 +628,9 @@
     <QtUi Include="Settings\ControllerBindingWidget.ui">
       <Filter>Settings</Filter>
     </QtUi>
+    <QtUi Include="Settings\FireWireBindingWidget_Python1.ui">
+      <Filter>Settings</Filter>
+    </QtUi>
     <QtUi Include="Settings\FireWireDeviceWidget.ui">
       <Filter>Settings</Filter>
     </QtUi>
