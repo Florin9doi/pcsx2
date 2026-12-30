@@ -137,7 +137,7 @@ void tx_process()
 			cause |= SMAP_INTR_TXDNV;
 			break;
 		}
-		if (dev9Ru8(SMAP_R_TXFIFO_FRAME_CNT) == 0)
+		if (dev9.tx_frame_inc_used && dev9Ru8(SMAP_R_TXFIFO_FRAME_CNT) == 0)
 			break;
 		if (pbd->length & 3)
 		{
@@ -240,7 +240,8 @@ void tx_process()
 		dev9.txbdi &= (SMAP_BD_SIZE / 8) - 1;
 
 		//decrease frame count -- this is not thread safe
-		dev9Ru8(SMAP_R_TXFIFO_FRAME_CNT)--;
+		if (dev9Ru8(SMAP_R_TXFIFO_FRAME_CNT) != 0)
+			dev9Ru8(SMAP_R_TXFIFO_FRAME_CNT)--;
 		cause |= SMAP_INTR_TXEND;
 		if (single_packet)
 		{
@@ -551,6 +552,7 @@ void smap_write8(u32 addr, u8 value)
 		case SMAP_R_TXFIFO_FRAME_INC:
 			//DevCon.WriteLn("DEV9: SMAP_R_TXFIFO_FRAME_INC 8bit write %x", value);
 			{
+				dev9.tx_frame_inc_used = true;
 				dev9Ru8(SMAP_R_TXFIFO_FRAME_CNT)++;
 			}
 			return;

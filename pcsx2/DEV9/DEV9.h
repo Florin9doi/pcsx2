@@ -55,6 +55,10 @@ typedef struct
 	u32 txbdi;
 	u8 txfifo[16 * 1024];
 	u16 txfifo_rd_ptr;
+	// Set once the driver counts its frames with TXFIFO_FRAME_INC. The SMAP driver in the runtime of PS2 Linux 1.0
+	// never writes it, and its adapter test frame has to go out anyway, so only drivers which count their frames wait
+	// for the count. Needs proper testing on hardware.
+	bool tx_frame_inc_used;
 
 	u8 bd_swap;
 	u16 phyregs[32];
