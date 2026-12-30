@@ -15,6 +15,7 @@ namespace SioMode
 	static constexpr u8 NOT_SET = 0x00;
 	static constexpr u8 PAD = 0x01;
 	static constexpr u8 MULTITAP = 0x21;
+	static constexpr u8 IMODE = 0x41;
 	static constexpr u8 INFRARED = 0x61;
 	static constexpr u8 MEMCARD = 0x81;
 } // namespace SioMode

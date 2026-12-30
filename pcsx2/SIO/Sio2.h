@@ -59,6 +59,7 @@ public:
 	void Pad();
 	void Multitap();
 	void Infrared();
+	void IMode();
 	void Memcard();
 
 	void Write(u8 data);

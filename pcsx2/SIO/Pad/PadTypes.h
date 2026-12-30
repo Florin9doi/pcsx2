@@ -68,6 +68,7 @@ namespace Pad
 		Negcon,
 		Popn,
 		Python2,
+		IMode,
 		Count
 	};
 

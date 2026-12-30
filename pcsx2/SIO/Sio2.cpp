@@ -10,6 +10,7 @@
 #include "SIO/Multitap/MultitapProtocol.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
+#include "SIO/Pad/PadIMode.h"
 #include "SIO/Sio.h"
 #include "SIO/Sio2.h"
 #include "SIO/SioTypes.h"
@@ -178,8 +179,9 @@ void Sio2::Pad()
 	// This bit is always set, whether the pad is present or missing
 	this->CmdStat |= CmdStat::NO_DEVICES_MISSING;
 
-	// If the currently accessed pad is missing, also tick those bits
-	if (pad->GetType() == Pad::ControllerType::NotConnected || pad->ejectTicks)
+	// If the currently accessed pad is missing, also tick those bits. The i-mode adaptor doesn't answer to pad commands.
+	if (pad->GetType() == Pad::ControllerType::NotConnected || pad->GetType() == Pad::ControllerType::IMode ||
+		pad->ejectTicks)
 	{
 		if (!port)
 		{
@@ -274,6 +276,28 @@ void Sio2::Infrared()
 	{
 		g_Sio2FifoOut.push_back(responseByte);
 	}
+}
+
+void Sio2::IMode()
+{
+	PadBase* pad = Pad::GetPad(port, g_MultitapArr.at(port).GetPadSlot());
+
+	std::vector<u8> command = {SioMode::IMODE};
+	command.insert(command.end(), g_Sio2FifoIn.begin(), g_Sio2FifoIn.end());
+	g_Sio2FifoIn.clear();
+	std::vector<u8> response(command.size(), 0xff);
+
+	if (pad->GetType() == Pad::ControllerType::IMode)
+	{
+		SetCmdStat(CmdStat::CONNECTED);
+		static_cast<PadIMode*>(pad)->Transact(command, response);
+	}
+	else
+	{
+		SetCmdStat(CmdStat::DISCONNECTED);
+	}
+
+	g_Sio2FifoOut.insert(g_Sio2FifoOut.end(), response.begin(), response.end());
 }
 
 void Sio2::Memcard()
@@ -504,6 +528,9 @@ void Sio2::Write(u8 data)
 				break;
 			case SioMode::INFRARED:
 				this->Infrared();
+				break;
+			case SioMode::IMODE:
+				this->IMode();
 				break;
 			case SioMode::MEMCARD:
 				if (this->port == 1 && ShouldLogPython1Sio2Port2())

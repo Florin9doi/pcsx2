@@ -460,6 +460,12 @@
     <ClCompile Include="SIO\Pad\PadPopn.cpp" />
     <ClCompile Include="SIO\GameStudio\GBCart.cpp" />
     <ClCompile Include="SIO\GameStudio\GameStudio.cpp" />
+    <ClCompile Include="SIO\IMode\IModeHttp.cpp" />
+    <ClCompile Include="SIO\IMode\IModeLink.cpp" />
+    <ClCompile Include="SIO\IMode\IModePhone.cpp" />
+    <ClCompile Include="SIO\IMode\IModeRedirect.cpp" />
+    <ClCompile Include="SIO\IMode\IModeTransport.cpp" />
+    <ClCompile Include="SIO\Pad\PadIMode.cpp" />
     <ClCompile Include="SIO\Sio.cpp" />
     <ClCompile Include="SIO\Sio0.cpp" />
     <ClCompile Include="SIO\Sio2.cpp" />
@@ -941,6 +947,12 @@
     <ClInclude Include="SIO\Pad\PadPopn.h" />
     <ClInclude Include="SIO\GameStudio\GBCart.h" />
     <ClInclude Include="SIO\GameStudio\GameStudio.h" />
+    <ClInclude Include="SIO\IMode\IModeHttp.h" />
+    <ClInclude Include="SIO\IMode\IModeLink.h" />
+    <ClInclude Include="SIO\IMode\IModePhone.h" />
+    <ClInclude Include="SIO\IMode\IModeRedirect.h" />
+    <ClInclude Include="SIO\IMode\IModeTransport.h" />
+    <ClInclude Include="SIO\Pad\PadIMode.h" />
     <ClInclude Include="SIO\Pad\PadTypes.h" />
     <ClInclude Include="SIO\Sio.h" />
     <ClInclude Include="SIO\Sio0.h" />

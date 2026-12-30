@@ -499,20 +499,32 @@ set(pcsx2USBHeaders
 
 # Host PAD
 set(pcsx2PADSources
+	SIO/IMode/IModeHttp.cpp
+	SIO/IMode/IModeLink.cpp
+	SIO/IMode/IModePhone.cpp
+	SIO/IMode/IModeRedirect.cpp
+	SIO/IMode/IModeTransport.cpp
 	SIO/Pad/Pad.cpp
 	SIO/Pad/PadBase.cpp
 	SIO/Pad/PadDualshock2.cpp
 	SIO/Pad/PadGuitar.cpp
+	SIO/Pad/PadIMode.cpp
 	SIO/Pad/PadJogcon.cpp
 	SIO/Pad/PadNegcon.cpp
 	SIO/Pad/PadPopn.cpp
 	SIO/Pad/PadNotConnected.cpp
 )
 set(pcsx2PADHeaders
+	SIO/IMode/IModeHttp.h
+	SIO/IMode/IModeLink.h
+	SIO/IMode/IModePhone.h
+	SIO/IMode/IModeRedirect.h
+	SIO/IMode/IModeTransport.h
 	SIO/Pad/Pad.h
 	SIO/Pad/PadBase.h
 	SIO/Pad/PadDualshock2.h
 	SIO/Pad/PadGuitar.h
+	SIO/Pad/PadIMode.h
 	SIO/Pad/PadJogcon.h
 	SIO/Pad/PadNegcon.h
 	SIO/Pad/PadPopn.h

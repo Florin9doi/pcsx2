@@ -22,6 +22,7 @@
 #include "Settings/ControllerBindingWidget.h"
 #include "Settings/ControllerSettingsWindow.h"
 #include "Settings/ControllerSettingWidgetBinder.h"
+#include "Settings/IModeSettingsWidget.h"
 #include "Settings/SettingsWindow.h"
 #include "QtHost.h"
 #include "QtUtils.h"
@@ -142,6 +143,10 @@ void ControllerBindingWidget::onTypeChanged()
 	else if (cinfo->type == Pad::ControllerType::Popn)
 	{
 		m_bindings_widget = ControllerBindingWidget_Popn::createInstance(this);
+	}
+	else if (cinfo->type == Pad::ControllerType::IMode)
+	{
+		m_bindings_widget = new IModeSettingsWidget(this);
 	}
 	else
 	{

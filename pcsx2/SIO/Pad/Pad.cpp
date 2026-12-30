@@ -6,6 +6,7 @@
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Pad/PadGuitar.h"
+#include "SIO/Pad/PadIMode.h"
 #include "SIO/Pad/PadJogcon.h"
 #include "SIO/Pad/PadNegcon.h"
 #include "SIO/Pad/PadPopn.h"
@@ -276,6 +277,7 @@ static const Pad::ControllerInfo* s_controller_info[] = {
 	&PadJogcon::ControllerInfo,
 	&PadNegcon::ControllerInfo,
 	&PadPopn::ControllerInfo,
+	&PadIMode::ControllerInfo,
 };
 
 const Pad::ControllerInfo* Pad::GetControllerInfo(Pad::ControllerType type)
@@ -524,6 +526,9 @@ PadBase* Pad::CreatePad(u8 unifiedSlot, ControllerType controllerType, size_t ej
 			break;
 		case ControllerType::Popn:
 			s_controllers[unifiedSlot] = std::make_unique<PadPopn>(unifiedSlot, ejectTicks);
+			break;
+		case ControllerType::IMode:
+			s_controllers[unifiedSlot] = std::make_unique<PadIMode>(unifiedSlot);
 			break;
 		default:
 			s_controllers[unifiedSlot] = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+    <!-- i-mode adaptor: a flip phone with a cable. -->
+    <g fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="2" width="10" height="9" rx="1.5" />
+        <rect x="4" y="11" width="10" height="9" rx="1.5" />
+        <path d="M9 20 V22 H19 V14" />
+        <rect x="17" y="9" width="4" height="5" rx="0.5" />
+    </g>
+    <g fill="black">
+        <circle cx="7" cy="14" r="0.9" />
+        <circle cx="11" cy="14" r="0.9" />
+        <circle cx="7" cy="17" r="0.9" />
+        <circle cx="11" cy="17" r="0.9" />
+    </g>
+</svg>
