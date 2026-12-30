@@ -3,6 +3,7 @@
 
 #include "ATA.h"
 #include "DEV9/DEV9.h"
+#include "ps2/BiosTools.h"
 
 void ATA::WriteUInt16(u8* data, int* index, u16 value)
 {
@@ -35,6 +36,9 @@ void ATA::CreateHDDinfo(u64 sizeSectors)
 	//PS2 is limited to 48bit size HDD (2TB), however,
 	//we don't yet support 48bit, so limit to 28bit size
 	u64 maxSize = (1 << 28) - 1; // 128Gb
+	// The PSX (DESR) has a 40 GB drive, its software doesn't expect a bigger one (needs proper testing).
+	if (BiosIsPSX)
+		maxSize = 40'000'000'000 / 512;
 	const u32 nbSectors = std::min<u32>(sizeSectors, maxSize); // nbSectors will hold 28-bit size
 	if (lba48Supported)
 		maxSize = (1ULL << 48) - 1; // 128PiB
