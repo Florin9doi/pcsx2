@@ -445,6 +445,12 @@ set(pcsx2USBSources
 	USB/usb-pad/usb-train.cpp
 	USB/usb-pad/usb-trance-vibrator.cpp
 	USB/usb-pad/usb-turntable.cpp
+	USB/usb-printer/printer-canon.cpp
+	USB/usb-printer/printer-epson.cpp
+	USB/usb-printer/printer-escp2.cpp
+	USB/usb-printer/printer-page.cpp
+	USB/usb-printer/printer-protocol.cpp
+	USB/usb-printer/printer-sony.cpp
 	USB/usb-printer/usb-printer.cpp
 	USB/usb-psp/usb-psp.cpp
 )
@@ -493,6 +499,9 @@ set(pcsx2USBHeaders
 	USB/usb-pad/usb-pad.h
 	USB/usb-pad/usb-train.h
 	USB/usb-pad/usb-trance-vibrator.h
+	USB/usb-printer/printer-escp2.h
+	USB/usb-printer/printer-page.h
+	USB/usb-printer/printer-protocol.h
 	USB/usb-printer/usb-printer.h
 	USB/usb-psp/usb-psp.h
 )

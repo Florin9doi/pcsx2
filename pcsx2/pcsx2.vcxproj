@@ -577,6 +577,12 @@
     <ClCompile Include="USB\usb-pad\usb-train.cpp" />
     <ClCompile Include="USB\usb-pad\usb-trance-vibrator.cpp" />
     <ClCompile Include="USB\usb-pad\usb-turntable.cpp" />
+    <ClCompile Include="USB\usb-printer\printer-canon.cpp" />
+    <ClCompile Include="USB\usb-printer\printer-epson.cpp" />
+    <ClCompile Include="USB\usb-printer\printer-escp2.cpp" />
+    <ClCompile Include="USB\usb-printer\printer-page.cpp" />
+    <ClCompile Include="USB\usb-printer\printer-protocol.cpp" />
+    <ClCompile Include="USB\usb-printer\printer-sony.cpp" />
     <ClCompile Include="USB\usb-printer\usb-printer.cpp" />
     <ClCompile Include="USB\usb-psp\usb-psp.cpp" />
     <ClCompile Include="USB\usb-python2\devices\acio.cpp" />
@@ -1073,6 +1079,9 @@
     <ClInclude Include="USB\usb-pad\usb-train.h" />
     <ClInclude Include="USB\usb-pad\usb-trance-vibrator.h" />
     <ClInclude Include="USB\usb-pad\usb-turntable.h" />
+    <ClInclude Include="USB\usb-printer\printer-escp2.h" />
+    <ClInclude Include="USB\usb-printer\printer-page.h" />
+    <ClInclude Include="USB\usb-printer\printer-protocol.h" />
     <ClInclude Include="USB\usb-printer\usb-printer.h" />
     <ClInclude Include="USB\usb-psp\usb-psp.h" />
     <ClInclude Include="USB\usb-python2\devices\acio.h" />

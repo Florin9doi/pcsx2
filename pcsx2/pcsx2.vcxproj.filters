@@ -1229,6 +1229,24 @@
     <ClCompile Include="USB\usb-eyetoy\cam-windows.cpp">
       <Filter>System\Ps2\USB\usb-eyetoy</Filter>
     </ClCompile>
+    <ClCompile Include="USB\usb-printer\printer-canon.cpp">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-printer\printer-epson.cpp">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-printer\printer-escp2.cpp">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-printer\printer-page.cpp">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-printer\printer-protocol.cpp">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-printer\printer-sony.cpp">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClCompile>
     <ClCompile Include="USB\usb-printer\usb-printer.cpp">
       <Filter>System\Ps2\USB\usb-printer</Filter>
     </ClCompile>
@@ -2249,6 +2267,15 @@
     </ClInclude>
     <ClInclude Include="USB\usb-eyetoy\videodev.h">
       <Filter>System\Ps2\USB\usb-eyetoy</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-printer\printer-escp2.h">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-printer\printer-page.h">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-printer\printer-protocol.h">
+      <Filter>System\Ps2\USB\usb-printer</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-printer\usb-printer.h">
       <Filter>System\Ps2\USB\usb-printer</Filter>

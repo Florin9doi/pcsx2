@@ -1,325 +1,331 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
-#include "IconsPromptFont.h"
-#include "USB/qemu-usb/qusb.h"
-#include "USB/qemu-usb/USBinternal.h"
 #include "USB/usb-printer/usb-printer.h"
+
+#include "Host.h"
+#include "IconsPromptFont.h"
+#include "StateWrapper.h"
 #include "USB/USB.h"
+#include "USB/qemu-usb/USBinternal.h"
+#include "USB/qemu-usb/desc.h"
+#include "USB/qemu-usb/qusb.h"
+#include "USB/usb-printer/printer-protocol.h"
+
 #include "common/Console.h"
 #include "common/FileSystem.h"
 #include "common/Path.h"
-#include "common/StringUtil.h"
-#include "Config.h"
-#include "fmt/format.h"
-#include "StateWrapper.h"
-#include "Host.h"
-#include "IconsFontAwesome.h"
+
+#include <algorithm>
+#include <cstring>
 
 namespace usb_printer
 {
-	static const char* sPrinterNames[] = {
-		"Sony DPP-MP1",
+	// Saves the bulk transfers to printer.usb in the logs directory: 'O' or 'I', 16 bit length, data.
+	static constexpr bool SAVE_TRANSFERS = false;
+
+	enum Request : u8
+	{
+		GET_DEVICE_ID = 0,
+		GET_PORT_STATUS = 1,
+		SOFT_RESET = 2,
 	};
 
-	typedef struct PrinterState
+	static constexpr u8 PORT_STATUS_SELECTED = 1 << 4;
+	static constexpr u8 PORT_STATUS_NO_ERROR = 1 << 3;
+
+	enum Model : u32
+	{
+		// The settings and the save states contain the index, only add new ones at the end.
+		MPR_G600,
+		MPR_505,
+		DPP_MP1,
+		DPP_EX5,
+		PM_880C,
+		STYLUS_C86,
+		PICTUREMATE,
+	};
+
+	struct ModelInfo
+	{
+		u16 usb_version;
+		u16 vendor;
+		u16 product;
+		u16 version;
+		USBDescStrings strings; // manufacturer, product and serial number
+		const char* device_id;
+	};
+
+	static const char* s_model_names[] = {
+		"Sony MPR-G600 (Popegg)",
+		"Sony MPR-505 (Tapis)",
+		"Sony DPP-MP1",
+		"Sony DPP-EX5",
+		"Epson PM-880C",
+		"Epson Stylus C86",
+		"Epson PictureMate",
+	};
+
+	// The descriptors of the MPR-G600 and the DPP-MP1 are from the real printers.
+	static const ModelInfo s_models[] = {
+		{0x0100, 0x054c, 0x003d, 0x0100, {"", "Sony", "MPR-G600", "3H2IJg"},
+			"MFG:SONY;CMD:BJL,BJRaster3,BSCCe;MDL:MPR-G600;CLS:PRINTER;DES:Sony MPR-G600;"},
+		{0x0100, 0x04a9, 0x1075, 0x0100, {"", "Sony", "MPR-505", "3H2IJg"},
+			"MFG:Sony;CMD:BJL,BJRaster3,BSCCe;MDL:MPR-505;CLS:PRINTER;DES:Sony MPR-505;"},
+		{0x0110, 0x054c, 0x0065, 0x0204, {"", "SONY", "USB printer"},
+			"MFG:SONY;MDL:DPP-MP1;DES:SONYDPP-MP1;CMD:SONY-Original;CLS:PRINTER"},
+		{0x0110, 0x054c, 0x00af, 0x0204, {"", "Sony", "USB Printer"},
+			"MFG:Sony;MDL:DPP-EX5;DES:Sony DPP-EX5;CMD:SONY-Original;CLS:PRINTER"},
+		{0x0110, 0x04b8, 0x0005, 0x0100, {"", "EPSON", "USB Printer", "M01P20507011602200"},
+			"MFG:EPSON;CMD:ESCPL2,BDC,D4;MDL:PM-880C;CLS:PRINTER;DES:EPSON PM-880C;"},
+		{0x0110, 0x04b8, 0x0005, 0x0100, {"", "EPSON", "USB Printer", "M01P20507011602200"},
+			"MFG:EPSON;CMD:ESCPL2,BDC,D4;MDL:Stylus C86;CLS:PRINTER;DES:EPSON Stylus C86;"},
+		{0x0110, 0x04b8, 0x0005, 0x0100, {"", "EPSON", "USB Printer", "M01P20507011602200"},
+			"MFG:EPSON;CMD:ESCPL2,BDC,D4;MDL:PictureMate;CLS:PRINTER;DES:EPSON PictureMate;"},
+	};
+	static_assert(std::size(s_model_names) == std::size(s_models));
+
+	static constexpr u8 s_config_descriptor[] = {
+		0x09, // bLength
+		0x02, // bDescriptorType (Configuration)
+		0x20, 0x00, // wTotalLength 32
+		0x01, // bNumInterfaces 1
+		0x01, // bConfigurationValue
+		0x00, // iConfiguration (String Index)
+		0xc0, // bmAttributes Self Powered
+		0x01, // bMaxPower 2mA
+
+		0x09, // bLength
+		0x04, // bDescriptorType (Interface)
+		0x00, // bInterfaceNumber 0
+		0x00, // bAlternateSetting
+		0x02, // bNumEndpoints 2
+		0x07, // bInterfaceClass (Printer)
+		0x01, // bInterfaceSubClass
+		0x02, // bInterfaceProtocol (Bidirectional)
+		0x00, // iInterface (String Index)
+
+		0x07, // bLength
+		0x05, // bDescriptorType (Endpoint)
+		0x01, // bEndpointAddress (OUT/H2D)
+		0x02, // bmAttributes (Bulk)
+		0x40, 0x00, // wMaxPacketSize 64
+		0x00, // bInterval 0 (unit depends on device speed)
+
+		0x07, // bLength
+		0x05, // bDescriptorType (Endpoint)
+		0x82, // bEndpointAddress (IN/D2H)
+		0x02, // bmAttributes (Bulk)
+		0x40, 0x00, // wMaxPacketSize 64
+		0x00, // bInterval 0 (unit depends on device speed)
+	};
+
+	static constexpr SonyPaper MP1_PAPER = {307, 1010, 628, 1010, 628, 0x01, 0x01};
+	static constexpr SonyPaper EX5_PAPERS[] = {
+		{403, 2466, 1664, 2466, 1664, 0x1f, 0x1f}, // 4 x 6 inch
+		{403, 2466, 1664, 2064, 1464, 0x1f, 0x1f}, // 3.5 x 5 inch
+		{403, 2466, 1664, 1516, 1137, 0x1f, 0x1f}, // 3.5 x 4 inch
+	};
+	static constexpr const char* s_ex5_paper_names[] = {
+		TRANSLATE_NOOP("USB", "4 x 6 inch (postcard)"),
+		TRANSLATE_NOOP("USB", "3.5 x 5 inch (medium)"),
+		TRANSLATE_NOOP("USB", "3.5 x 4 inch (small)"),
+		nullptr,
+	};
+
+	struct PrinterState
 	{
 		USBDevice dev{};
 		USBDesc desc{};
 		USBDescDevice desc_dev{};
 
-		int selected_printer = 0;
-		int cmd_state = 0;
-		uint8_t last_command[65] = {};
-		int last_command_size = 0;
-		std::string print_filename;
-		std::FILE* print_file = nullptr;
-		int width = 0;
-		int height = 0;
-		long stride = 0;
-		int data_size = 0;
-		long data_pos = 0;
-	} PrinterState;
+		u32 model = 0;
+		u32 port = 0;
+		u32 paper = 0;
+		std::unique_ptr<PrinterProtocol> protocol;
+		FileSystem::ManagedCFilePtr transfers;
+	};
 
-	static void usb_printer_handle_reset(USBDevice* dev)
+	static void printer_log_transfer(PrinterState* s, char direction, const u8* data, u32 size)
 	{
-		PrinterState* s = USB_CONTAINER_OF(dev, PrinterState, dev);
-		s->cmd_state = 0;
-		if (s->print_file)
-		{
-			std::fclose(s->print_file);
-			s->print_file = nullptr;
-		}
+		if (!s->transfers)
+			return;
+
+		const u8 header[] = {static_cast<u8>(direction), static_cast<u8>(size), static_cast<u8>(size >> 8)};
+		std::fwrite(header, 1, sizeof(header), s->transfers.get());
+		std::fwrite(data, 1, size, s->transfers.get());
+		std::fflush(s->transfers.get());
 	}
 
-	static void usb_printer_handle_control(USBDevice* dev, USBPacket* p, int request, int value,
-		int index, int length, uint8_t* data)
+	static void printer_handle_reset(USBDevice* dev)
 	{
 		PrinterState* s = USB_CONTAINER_OF(dev, PrinterState, dev);
-		int ret = 0;
+		s->protocol->Reset();
+	}
 
-		ret = usb_desc_handle_control(dev, p, request, value, index, length, data);
-		if (ret >= 0)
+	static void printer_handle_control(USBDevice* dev, USBPacket* p, int request, int value, int index, int length, uint8_t* data)
+	{
+		PrinterState* s = USB_CONTAINER_OF(dev, PrinterState, dev);
+
+		if constexpr (SAVE_TRANSFERS)
 		{
-			return;
+			const u16 setup[] = {static_cast<u16>(request), static_cast<u16>(value), static_cast<u16>(index), static_cast<u16>(length)};
+			printer_log_transfer(s, 'C', reinterpret_cast<const u8*>(setup), sizeof(setup));
 		}
+
+		if (usb_desc_handle_control(dev, p, request, value, index, length, data) >= 0)
+			return;
 
 		switch (request)
 		{
 			case ClassInterfaceRequest | GET_DEVICE_ID:
-				ret = 2 + StringUtil::Strlcpy((char*)data + 2, sPrinters[s->selected_printer].device_id, length - 2);
-				data[0] = ret >> 8;
-				data[1] = ret & 0xff;
-				p->actual_length = ret;
+			{
+				// The length includes itself.
+				const u32 id_length = static_cast<u32>(std::strlen(s_models[s->model].device_id));
+				const u8 header[] = {static_cast<u8>((id_length + 2) >> 8), static_cast<u8>(id_length + 2)};
+				const u32 header_size = std::min<u32>(length, sizeof(header));
+				const u32 id_size = std::min<u32>(length - header_size, id_length);
+				std::memcpy(data, header, header_size);
+				std::memcpy(data + header_size, s_models[s->model].device_id, id_size);
+				p->actual_length = header_size + id_size;
 				break;
+			}
+
 			case ClassInterfaceRequest | GET_PORT_STATUS:
-				data[0] = GET_PORT_STATUS_PAPER_NOT_EMPTY | GET_PORT_STATUS_SELECTED | GET_PORT_STATUS_NO_ERROR;
+				data[0] = PORT_STATUS_SELECTED | PORT_STATUS_NO_ERROR;
 				p->actual_length = 1;
 				break;
-		}
-	}
 
-	static void sony_open_file(PrinterState* s)
-	{
-		char cur_time_str[32];
-		const time_t cur_time = time(nullptr);
-		strftime(cur_time_str, sizeof(cur_time_str), "%Y_%m_%d_%H_%M_%S", localtime(&cur_time));
-
-		s->print_filename = Path::Combine(EmuFolders::Snapshots, fmt::format("print_{}.bmp", cur_time_str));
-		s->print_file = FileSystem::OpenCFile(s->print_filename.c_str(), "wb");
-		if (!s->print_file)
-		{
-			Host::AddIconOSDMessage("USBPrinterOpen", ICON_FA_TRIANGLE_EXCLAMATION,
-				fmt::format(TRANSLATE_FS("USB", "Failed to open '{}' for printing."), s->print_filename),
-				Host::OSD_ERROR_DURATION);
-			return;
-		}
-
-		Host::AddIconOSDMessage("USBPrinterOpen", ICON_FA_FLOPPY_DISK,
-			fmt::format(TRANSLATE_FS("USB", "Printer saving to '{}'..."), Path::GetFileName(s->print_filename)),
-			Host::OSD_INFO_DURATION);
-
-		BMPHeader header = {0};
-		header.magic = 0x4D42;
-		header.filesize = sizeof(BMPHeader) + 3 * s->width * s->height;
-		header.data_offset = sizeof(BMPHeader);
-		header.core_header_size = 0x0C;
-		header.width = s->width;
-		header.height = s->height;
-		header.planes = 1;
-		header.bpp = 24;
-		if (std::fwrite(&header, sizeof(header), 1, s->print_file) != 1)
-		{
-			Console.Error("Error writing header to print file");
-		}
-
-		s->stride = 3 * s->width + 3 - ((3 * s->width + 3) & 3);
-		s->data_pos = 0;
-		FileSystem::FSeek64(s->print_file, sizeof(BMPHeader) + s->stride * s->height - 1, SEEK_SET);
-		char zero = 0;
-
-		if (std::fwrite(&zero, 1, 1, s->print_file) != 1)
-		{
-			Console.Error("Error writing zero padding to header to print file");
-		}
-	}
-
-	static void sony_write_data(PrinterState* s, int size, uint8_t* data)
-	{
-		for (int i = 0; i < size; i++)
-		{
-			long line = (s->data_pos / 3) / s->width;
-			long col = (s->data_pos / 3) % s->width;
-			long pos_out = s->stride * (s->height - 1 - line) + 3 * col;
-			if (pos_out < 0)
-			{
-				Console.WriteLn("Printer: Sony: error: pos_out=0x%x", pos_out);
+			case ClassInterfaceOutRequest | SOFT_RESET:
+			case ((USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_OTHER) << 8) | SOFT_RESET: // USB 1.0
+				s->protocol->Reset();
 				break;
-			}
 
-			// print_file might be null if we're loading a state
-			if (s->print_file)
-			{
-				FileSystem::FSeek64(s->print_file, sizeof(BMPHeader) + pos_out + 2 - s->data_pos % 3, SEEK_SET);
-
-				if (std::fwrite(data + i, 1, 1, s->print_file) != 1)
-				{
-					Console.Error("Error writing data to print file");
-				}
-			}
-			s->data_pos++;
-		}
-	}
-
-	static void sony_close_file(PrinterState* s)
-	{
-		Console.WriteLn("Printer: Sony: done.");
-		if (s->print_file)
-		{
-			std::fclose(s->print_file);
-			s->print_file = nullptr;
-			s->print_filename = {};
-		}
-	}
-
-	static void sony_cancel_file(PrinterState* s)
-	{
-		if (!s->print_file)
-			return;
-
-		Console.Warning("Removing incomplete printer file '%s'", s->print_filename.c_str());
-		std::fclose(s->print_file);
-		s->print_file = nullptr;
-		FileSystem::DeleteFilePath(s->print_filename.c_str());
-		s->print_filename = {};
-	}
-
-	static void usb_printer_handle_data_sony(USBDevice* dev, USBPacket* p)
-	{
-		struct req_reply
-		{
-			uint8_t cmd[64];
-			uint8_t ret[256];
-		};
-		const struct req_reply commands[] =
-			{
-				{{0x1B, 0xE0, 0x00, 0x00, 0x00, 0x0E, 0x00},
-					{0x0D, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x01, 0x24, 0x38, 0x03, 0xF2, 0x02, 0x74}},
-				{{0x1B, 0xCF, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2D, 0x00},
-					{0x00, 0x00, 0x00, 0x29, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-						0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-						0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
-				{{0x1B, 0xCF, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00},
-					{0x00, 0x00, 0x00, 0x12, 0x02, 0x00, 0x40, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-						0x00, 0x00, 0x0E, 0x00, 0x00, 0x07}},
-				{{0x1B, 0xCF, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00},
-					{0x00, 0x00, 0x00, 0x12, 0x03, 0x00, 0x20, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-						0x00, 0x00, 0x07, 0x00, 0x00, 0x04}},
-				{{0x1B, 0xCF, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x0E, 0x00},
-					{0x00, 0x00, 0x00, 0x0A, 0x04, 0x00, 0x00, 0x18, 0x01, 0x01, 0x01, 0x00, 0x02, 0x00}},
-				{{0x1B, 0xCF, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x12, 0x00},
-					{0x00, 0x00, 0x00, 0x0E, 0x05, 0x00, 0x02, 0x74, 0x03, 0xF2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-						0x00, 0x00}},
-				{{0x1B, 0x12, 0x01, 0x00, 0x00, 0x19, 0x00},
-					{0x02, 0xC0, 0x00, 0x15, 0x03, 0xF2, 0x02, 0x74, 0x03, 0xF2, 0x02, 0x74, 0x01, 0x33, 0x00, 0x00,
-						0x15, 0x01, 0x03, 0x23, 0x30, 0x31, 0x2E, 0x30, 0x30}}};
-		const uint8_t set_size[] = {0x00, 0x00, 0x00, 0x00, 0xa7, 0x00};
-		const uint8_t set_data[] = {0x1b, 0xea, 0x00, 0x00, 0x00, 0x00, 0x00};
-		const uint8_t print_compl[] = {0x1b, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00};
-
-		PrinterState* s = USB_CONTAINER_OF(dev, PrinterState, dev);
-		//const uint8_t ep_nr = p->ep->nr;
-		//const uint8_t ep_type = p->ep->type;
-
-		switch (p->pid)
-		{
-			case USB_TOKEN_OUT:
-				s->last_command_size = p->buffer_size;
-				usb_packet_copy(p, s->last_command, s->last_command_size);
-
-				if (s->cmd_state == 0 && s->last_command_size > 5)
-				{
-					if (memcmp(s->last_command, set_size, sizeof(set_size)) == 0)
-					{
-						s->width = s->last_command[9] << 8 | s->last_command[10];
-						s->height = s->last_command[11] << 8 | s->last_command[12];
-						Console.WriteLn("Printer: Sony: Size=%dx%d", s->width, s->height);
-						sony_open_file(s);
-					}
-					else if (memcmp(s->last_command, set_data, sizeof(set_data)) == 0)
-					{
-						s->data_size = s->last_command[8] << 8 | s->last_command[9];
-						s->cmd_state = 1;
-					}
-					else if (memcmp(s->last_command, print_compl, sizeof(print_compl)) == 0)
-					{
-						sony_close_file(s);
-					}
-				}
-				else if (s->cmd_state == 1 && s->last_command_size > 0)
-				{
-					sony_write_data(s, s->last_command_size, s->last_command);
-					s->data_size -= s->last_command_size;
-					if (s->data_size <= 0)
-					{
-						s->cmd_state = 0;
-					}
-				}
-				break;
-			case USB_TOKEN_IN:
-				if (s->cmd_state == 0 && s->last_command_size > 0)
-				{
-					for (uint32_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-					{
-						if (s->last_command[1] == 0xCF)
-						{
-							if (memcmp(s->last_command, commands[i].cmd, 11) == 0)
-							{
-								int length = commands[i].cmd[9];
-								usb_packet_copy(p, (void*)commands[i].ret, length);
-								s->last_command_size = 0;
-							}
-						}
-						else
-						{
-							if (memcmp(s->last_command, commands[i].cmd, 7) == 0)
-							{
-								int length = commands[i].cmd[5];
-								usb_packet_copy(p, (void*)commands[i].ret, length);
-								s->last_command_size = 0;
-							}
-						}
-					}
-				}
-				break;
 			default:
 				p->status = USB_RET_STALL;
 				break;
 		}
 	}
 
-	static void usb_printer_handle_destroy(USBDevice* dev)
+	static void printer_handle_data(USBDevice* dev, USBPacket* p)
 	{
 		PrinterState* s = USB_CONTAINER_OF(dev, PrinterState, dev);
-		sony_cancel_file(s);
-		delete s;
+		std::vector<u8> data(p->buffer_size);
+
+		switch (p->pid)
+		{
+			case USB_TOKEN_OUT:
+				usb_packet_copy(p, data.data(), data.size());
+				printer_log_transfer(s, 'O', data.data(), static_cast<u32>(data.size()));
+				s->protocol->Write(data.data(), static_cast<u32>(data.size()));
+				break;
+
+			case USB_TOKEN_IN:
+			{
+				const s32 size = s->protocol->Read(data.data(), static_cast<u32>(data.size()));
+				if (size < 0)
+				{
+					printer_log_transfer(s, 'N', data.data(), 0);
+					p->status = USB_RET_NAK;
+					break;
+				}
+				printer_log_transfer(s, 'I', data.data(), size);
+				usb_packet_copy(p, data.data(), size);
+				break;
+			}
+
+			default:
+				p->status = USB_RET_STALL;
+				break;
+		}
+	}
+
+	static void printer_handle_destroy(USBDevice* dev)
+	{
+		delete USB_CONTAINER_OF(dev, PrinterState, dev);
+	}
+
+	static u32 GetPaper(SettingsInterface& si, u32 port)
+	{
+		return std::clamp<s32>(USB::GetConfigInt(si, port, "printer", "paper", 0), 0, std::size(EX5_PAPERS) - 1);
+	}
+
+	static std::unique_ptr<PrinterProtocol> CreateProtocol(u32 model, u32 paper)
+	{
+		switch (model)
+		{
+			case DPP_EX5:
+				return CreateSonyProtocol(EX5_PAPERS[paper]);
+			case MPR_G600:
+			case MPR_505:
+				return CreateCanonProtocol();
+			case PM_880C:
+				return CreateEpsonProtocol(EpsonHead::SixColors, s_models[model].device_id, 180);
+			case STYLUS_C86:
+				return CreateEpsonProtocol(EpsonHead::StackedColors, s_models[model].device_id, 180);
+			case PICTUREMATE:
+				return CreateEpsonProtocol(EpsonHead::RedBlue, s_models[model].device_id, 240);
+			case DPP_MP1:
+			default:
+				return CreateSonyProtocol(MP1_PAPER);
+		}
 	}
 
 	USBDevice* PrinterDevice::CreateDevice(SettingsInterface& si, u32 port, u32 subtype) const
 	{
-		PrinterState* s = new PrinterState();
+		const u32 model = std::min<u32>(subtype, std::size(s_models) - 1);
+		const ModelInfo& info = s_models[model];
 
-		s->selected_printer = std::min<u32>(subtype, std::size(sPrinters));
+		PrinterState* s = new PrinterState();
+		s->model = model;
+		s->port = port;
+		s->paper = GetPaper(si, port);
+		s->protocol = CreateProtocol(model, s->paper);
+
+		const auto lo = [](u16 value) { return static_cast<u8>(value); };
+		const auto hi = [](u16 value) { return static_cast<u8>(value >> 8); };
+		const u8 device_descriptor[] = {
+			0x12, // bLength
+			0x01, // bDescriptorType (Device)
+			lo(info.usb_version), hi(info.usb_version), // bcdUSB
+			0x00, // bDeviceClass (Use class information in the Interface Descriptors)
+			0x00, // bDeviceSubClass
+			0x00, // bDeviceProtocol
+			0x08, // bMaxPacketSize0 8
+			lo(info.vendor), hi(info.vendor), // idVendor
+			lo(info.product), hi(info.product), // idProduct
+			lo(info.version), hi(info.version), // bcdDevice
+			0x01, // iManufacturer (String Index)
+			0x02, // iProduct (String Index)
+			static_cast<u8>(info.strings[3] ? 0x03 : 0x00), // iSerialNumber (String Index)
+			0x01, // bNumConfigurations 1
+		};
 
 		s->dev.speed = USB_SPEED_FULL;
 		s->desc.full = &s->desc_dev;
-		s->desc.str = sPrinters[subtype].usb_strings;
-		if (usb_desc_parse_dev(sPrinters[subtype].device_descriptor, sPrinters[subtype].device_descriptor_size, s->desc, s->desc_dev) < 0)
-			goto fail;
-		if (usb_desc_parse_config(sPrinters[subtype].config_descriptor, sPrinters[subtype].config_descriptor_size, s->desc_dev) < 0)
-			goto fail;
+		s->desc.str = info.strings;
+		if (usb_desc_parse_dev(device_descriptor, sizeof(device_descriptor), s->desc, s->desc_dev) < 0 ||
+			usb_desc_parse_config(s_config_descriptor, sizeof(s_config_descriptor), s->desc_dev) < 0)
+		{
+			delete s;
+			return nullptr;
+		}
+
+		if constexpr (SAVE_TRANSFERS)
+			s->transfers = FileSystem::OpenManagedCFile(Path::Combine(EmuFolders::Logs, "printer.usb").c_str(), "wb");
 
 		s->dev.klass.handle_attach = usb_desc_attach;
-		s->dev.klass.handle_reset = usb_printer_handle_reset;
-		s->dev.klass.handle_control = usb_printer_handle_control;
-		switch (sPrinters[subtype].protocol)
-		{
-			case ProtocolSonyUPD:
-				s->dev.klass.handle_data = usb_printer_handle_data_sony;
-				break;
-		}
-		s->dev.klass.unrealize = usb_printer_handle_destroy;
+		s->dev.klass.handle_reset = printer_handle_reset;
+		s->dev.klass.handle_control = printer_handle_control;
+		s->dev.klass.handle_data = printer_handle_data;
+		s->dev.klass.unrealize = printer_handle_destroy;
 		s->dev.klass.usb_desc = &s->desc;
 		s->dev.klass.product_desc = s->desc.str[2];
 
 		usb_desc_init(&s->dev);
 		usb_ep_init(&s->dev);
-		usb_printer_handle_reset(&s->dev);
+		printer_handle_reset(&s->dev);
 		return &s->dev;
-
-	fail:
-		usb_printer_handle_destroy(&s->dev);
-		return nullptr;
 	}
 
 	const char* PrinterDevice::Name() const
@@ -341,30 +347,39 @@ namespace usb_printer
 	{
 		PrinterState* s = USB_CONTAINER_OF(dev, PrinterState, dev);
 
-		if (!sw.DoMarker("PrinterDevice"))
+		if (!sw.DoMarker("PrinterDevice2"))
 			return false;
 
-		sw.Do(&s->selected_printer);
-		sw.Do(&s->cmd_state);
-		sw.DoBytes(&s->last_command, sizeof(s->last_command));
-		sw.Do(&s->last_command_size);
-		sw.Do(&s->width);
-		sw.Do(&s->height);
-		sw.Do(&s->stride);
-		sw.Do(&s->data_size);
-		sw.Do(&s->data_pos);
-
-		// toss any file being saved when we're loading, since we'd probably
-		// end up with a corrupted file otherwise
-		if (sw.IsReading())
-			sony_cancel_file(s);
-
-		return true;
+		s->protocol->DoState(sw);
+		return !sw.HasError();
 	}
 
 	std::span<const char*> PrinterDevice::SubTypes() const
 	{
-		return sPrinterNames;
+		return s_model_names;
 	}
 
+	std::span<const SettingInfo> PrinterDevice::Settings(u32 subtype) const
+	{
+		if (subtype != DPP_EX5)
+			return {};
+
+		static constexpr SettingInfo info[] = {
+			{SettingInfo::Type::IntegerList, "paper", TRANSLATE_NOOP("USB", "Paper Size"),
+				TRANSLATE_NOOP("USB", "Selects the paper in the printer. Games ask the printer for it."),
+				"0", "0", "2", nullptr, nullptr, s_ex5_paper_names, nullptr, 0.0f},
+		};
+		return info;
+	}
+
+	void PrinterDevice::UpdateSettings(USBDevice* dev, SettingsInterface& si) const
+	{
+		PrinterState* s = USB_CONTAINER_OF(dev, PrinterState, dev);
+		const u32 paper = GetPaper(si, s->port);
+		if (s->model != DPP_EX5 || s->paper == paper)
+			return;
+
+		s->paper = paper;
+		s->protocol = CreateProtocol(s->model, paper);
+	}
 } // namespace usb_printer
