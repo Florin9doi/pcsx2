@@ -244,6 +244,9 @@
     <Filter Include="System\Ps2\USB\usb-printer">
       <UniqueIdentifier>{001fa220-df32-4da7-ba7e-2a7eca5cdb78}</UniqueIdentifier>
     </Filter>
+    <Filter Include="System\Ps2\USB\usb-psp">
+      <UniqueIdentifier>{5a40cc01-3d6e-4a40-811a-3ec1fc490b21}</UniqueIdentifier>
+    </Filter>
     <Filter Include="System\Ps2\USB\usb-msd">
       <UniqueIdentifier>{20789ef3-7c0e-41ac-babd-03a9be9fe994}</UniqueIdentifier>
     </Filter>
@@ -1225,6 +1228,9 @@
     </ClCompile>
     <ClCompile Include="USB\usb-printer\usb-printer.cpp">
       <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClCompile>
+    <ClCompile Include="USB\usb-psp\usb-psp.cpp">
+      <Filter>System\Ps2\USB\usb-psp</Filter>
     </ClCompile>
     <ClCompile Include="USB\usb-msd\usb-msd.cpp">
       <Filter>System\Ps2\USB\usb-msd</Filter>
@@ -2222,6 +2228,9 @@
     </ClInclude>
     <ClInclude Include="USB\usb-printer\usb-printer.h">
       <Filter>System\Ps2\USB\usb-printer</Filter>
+    </ClInclude>
+    <ClInclude Include="USB\usb-psp\usb-psp.h">
+      <Filter>System\Ps2\USB\usb-psp</Filter>
     </ClInclude>
     <ClInclude Include="USB\usb-msd\usb-msd.h">
       <Filter>System\Ps2\USB\usb-msd</Filter>

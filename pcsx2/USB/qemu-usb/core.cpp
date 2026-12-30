@@ -210,7 +210,8 @@ static void do_token_in(USBDevice* s, USBPacket* p)
 			{
 				usb_device_handle_control(s, p, request, value, index,
 										  s->setup_len, s->data_buf);
-				if (p->status == USB_RET_ASYNC)
+				// NAK: the device hasn't taken the request yet, the status stage is asked again.
+				if (p->status == USB_RET_ASYNC || p->status == USB_RET_NAK)
 				{
 					return;
 				}

@@ -15,6 +15,7 @@
 #include "usb-pad/usb-trance-vibrator.h"
 #include "usb-pad/usb-turntable.h"
 #include "usb-printer/usb-printer.h"
+#include "usb-psp/usb-psp.h"
 #include "usb-lightgun/guncon2.h"
 #include "usb-perfect-pool-camera/perfect-pool-camera.h"
 #include "usb-python2/usb-python2.h"
@@ -69,6 +70,19 @@ void DeviceProxy::InputDeviceDisconnected(USBDevice* dev, const std::string_view
 {
 }
 
+bool DeviceProxy::IsHotplug() const
+{
+	return false;
+}
+
+void DeviceProxy::Poll(USBDevice* dev, USBPort* port) const
+{
+}
+
+void DeviceProxy::StateReattached(USBDevice* dev) const
+{
+}
+
 void RegisterDevice::Register()
 {
 	auto& inst = RegisterDevice::instance();
@@ -93,6 +107,7 @@ void RegisterDevice::Register()
 	inst.Add(DEVTYPE_GAMETRAK, new usb_pad::GametrakDevice());
 	inst.Add(DEVTYPE_REALPLAY, new usb_pad::RealPlayDevice());
 	inst.Add(DEVTYPE_TRAIN, new usb_pad::TrainDevice());
+	inst.Add(DEVTYPE_PSP, new usb_psp::PspDevice());
 	inst.Add(DEVTYPE_PYTHON2, new usb_python2::Python2Device());
 	inst.Add(DEVTYPE_PERFECT_POOL_CAMERA, new usb_perfect_pool_camera::PerfectPoolCameraDevice());
 }

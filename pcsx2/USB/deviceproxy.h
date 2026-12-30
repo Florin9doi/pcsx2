@@ -43,6 +43,7 @@ enum DeviceType : s32
 	DEVTYPE_GAMETRAK,
 	DEVTYPE_REALPLAY,
 	DEVTYPE_TRAIN,
+	DEVTYPE_PSP,
 	DEVTYPE_PYTHON2,
 	DEVTYPE_PERFECT_POOL_CAMERA,
 	DEVTYPE_TRACKBALL,
@@ -71,6 +72,15 @@ public:
 
 	virtual void InputDeviceConnected(USBDevice* dev, const std::string_view identifier) const;
 	virtual void InputDeviceDisconnected(USBDevice* dev, const std::string_view identifier) const;
+
+	// A device that plugs itself in and out of its port (when what it stands for appears and goes), it isn't
+	// plugged in when it is created. Poll is called regularly, on the emulation thread, to do it.
+	virtual bool IsHotplug() const;
+	virtual void Poll(USBDevice* dev, USBPort* port) const;
+
+	// A loaded state had another device (or none) in this port, the device was unplugged and plugged in again
+	// without Freeze being called.
+	virtual void StateReattached(USBDevice* dev) const;
 };
 
 class RegisterDevice

@@ -82,8 +82,17 @@ bool USB::CreateDevice(u32 port)
 	pxAssertRel(s_qemu_ohci, "Has OHCI");
 	pxAssertRel(!GetOHCIPort(port).port.dev, "No device in OHCI when creating");
 	GetOHCIPort(port).port.dev = dev;
-	dev->attached = true;
-	usb_attach(&GetOHCIPort(port).port);
+	if (proxy->IsHotplug())
+	{
+		// Not attached to the bus, the device does it itself (DeviceProxy::Poll).
+		dev->attached = false;
+		dev->port = &GetOHCIPort(port).port;
+	}
+	else
+	{
+		dev->attached = true;
+		usb_attach(&GetOHCIPort(port).port);
+	}
 	s_usb_device[port] = dev;
 	s_usb_device_proxy[port] = proxy;
 	return true;
@@ -400,9 +409,12 @@ bool USB::DoState(StateWrapper& sw)
 				(state_devtype != DEVTYPE_NONE && !s_usb_device[port]))
 			{
 				Console.Error("Save state has device type %u, but config has %u. Reattaching device.", state_devtype, EmuConfig.USB.Ports[port].DeviceType);
-				if (s_usb_device[port])
-					usb_reattach(&USB::GetOHCIPort(port).port);
-				
+				if (s_usb_device[port] && s_usb_device[port]->attached)
+				{
+					usb_reattach(s_usb_device[port]->port);
+					s_usb_device_proxy[port]->StateReattached(s_usb_device[port]);
+				}
+
 				sw.SkipBytes(state_size);
 				continue;
 			}
@@ -487,6 +499,12 @@ void USBasync(u32 cycles)
 {
 	if (!s_usb_device[0] && !s_usb_device[1])
 		return;
+
+	for (u32 port = 0; port < USB::NUM_PORTS; port++)
+	{
+		if (s_usb_device[port] && s_usb_device_proxy[port]->IsHotplug())
+			s_usb_device_proxy[port]->Poll(s_usb_device[port], &USB::GetOHCIPort(port).port);
+	}
 
 	s_usb_remaining += cycles;
 	s_usb_clocks += s_usb_remaining;

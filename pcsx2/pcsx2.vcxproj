@@ -571,6 +571,7 @@
     <ClCompile Include="USB\usb-pad\usb-trance-vibrator.cpp" />
     <ClCompile Include="USB\usb-pad\usb-turntable.cpp" />
     <ClCompile Include="USB\usb-printer\usb-printer.cpp" />
+    <ClCompile Include="USB\usb-psp\usb-psp.cpp" />
     <ClCompile Include="USB\usb-python2\devices\acio.cpp" />
     <ClCompile Include="USB\usb-python2\devices\ddr_extio.cpp" />
     <ClCompile Include="USB\usb-python2\devices\icca.cpp" />
@@ -1059,6 +1060,7 @@
     <ClInclude Include="USB\usb-pad\usb-trance-vibrator.h" />
     <ClInclude Include="USB\usb-pad\usb-turntable.h" />
     <ClInclude Include="USB\usb-printer\usb-printer.h" />
+    <ClInclude Include="USB\usb-psp\usb-psp.h" />
     <ClInclude Include="USB\usb-python2\devices\acio.h" />
     <ClInclude Include="USB\usb-python2\devices\ddr_extio.h" />
     <ClInclude Include="USB\usb-python2\devices\icca.h" />
