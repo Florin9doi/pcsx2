@@ -650,7 +650,8 @@ void SpeedWrite(u32 addr, u16 value, int width)
 			//else
 			//	DEV9_LOG("DEV9: SPD_R_DMA_CTRL 16bit DMA Mode");
 
-			if ((value & SPD_DMA_PAUSE) != 0)
+			// With the DVRP, this bit selects it for DMA channel 8 (see DVRP::OwnsDma).
+			if ((value & SPD_DMA_PAUSE) != 0 && !DVRP::IsActive())
 				Console.Error("DEV9: SPD_R_DMA_CTRL Pause DMA Not Implemented");
 
 			if ((value & 0b1111111111101000) != 0)
@@ -1107,7 +1108,12 @@ void DEV9readDMA8Mem(u32* pMem, int size)
 
 	DEV9_LOG("DEV9: *DEV9readDMA8Mem: size %x", size);
 
-	if (dev9.dma_ctrl & SPD_DMA_TO_SMAP)
+	if (DVRP::OwnsDma(dev9.dma_ctrl))
+	{
+		DVRP::DmaRead(reinterpret_cast<u8*>(pMem), size);
+		psxDMA8Interrupt();
+	}
+	else if (dev9.dma_ctrl & SPD_DMA_TO_SMAP)
 	{
 		smap_readDMA8Mem(pMem, size);
 		psxDMA8Interrupt();
@@ -1135,7 +1141,12 @@ void DEV9writeDMA8Mem(u32* pMem, int size)
 
 	DEV9_LOG("DEV9: *DEV9writeDMA8Mem: size %x", size);
 
-	if (dev9.dma_ctrl & SPD_DMA_TO_SMAP)
+	if (DVRP::OwnsDma(dev9.dma_ctrl))
+	{
+		DVRP::DmaWrite(reinterpret_cast<const u8*>(pMem), size);
+		psxDMA8Interrupt();
+	}
+	else if (dev9.dma_ctrl & SPD_DMA_TO_SMAP)
 	{
 		smap_writeDMA8Mem(pMem, size);
 		psxDMA8Interrupt();

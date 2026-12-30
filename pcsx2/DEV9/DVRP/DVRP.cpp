@@ -97,6 +97,25 @@ namespace DVRP
 		s_board->Run(static_cast<s32>(cycles));
 	}
 
+	bool OwnsDma(u16 dma_ctrl)
+	{
+		// Needs proper testing: ps2sdk's dev9 sets bit 4 (or 5) for the DVRP, but only with a SPEED revision of 17
+		// or later, so the DMA bit of the DVRP (0x10004100 bit 1) is checked as well.
+		return s_board && ((dma_ctrl & 0x30) || s_board->HostDmaActive());
+	}
+
+	void DmaWrite(const u8* data, u32 size)
+	{
+		Async();
+		s_board->HostDmaWrite(data, size);
+	}
+
+	void DmaRead(u8* data, u32 size)
+	{
+		Async();
+		s_board->HostDmaRead(data, size);
+	}
+
 	u32 Read(u32 addr, int width)
 	{
 		if (!s_board)

@@ -6,6 +6,7 @@
 
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <cstring>
 
 #ifdef DVRP_STANDALONE
@@ -76,6 +77,17 @@ namespace DVRP
 		VEC_UART_TX0 = 30,
 		VEC_DMAC0 = 33,
 		VEC_DELAYED = 63,
+	};
+
+	// DMAC (only the fields that are used).
+	enum : u32
+	{
+		DMACA_DENB = 1u << 31,
+		DMACA_PAUS = 1u << 30,
+		DMACB_DADM = 1u << 24,
+		DMACB_ERIE = 1u << 20,
+		DMACB_EDIE = 1u << 19,
+		DSS_END = 4, // needs proper testing: the code for a normal end is assumed, the firmware clears all of DSS
 	};
 
 	Board::Board()
@@ -350,6 +362,12 @@ namespace DVRP
 		const u32 n = static_cast<u32>(w);
 		for (u32 i = 0; i < n; i++)
 			IOWrite8(addr + i, static_cast<u8>(value >> (8 * (n - 1 - i))));
+		// After the whole access: a word write to DMACA sets DENB in its first byte and DTC in the last ones.
+		if (addr + n > IO_DMACA0 && addr < IO_DMACR + 4)
+		{
+			UpdateInterrupts();
+			RunDmac();
+		}
 	}
 
 	u8 Board::IORead8(u32 addr)
@@ -438,18 +456,6 @@ namespace DVRP
 			return;
 		}
 
-		if (addr >= IO_DMACA0 && addr < IO_DMACR + 4)
-		{
-			m_io[addr] = value;
-			// Needs proper testing: the DMAC isn't emulated yet, show what the firmware starts.
-			if ((addr - IO_DMACA0) % 8 == 0 && addr < IO_DMACR && (value & 0x80))
-			{
-				const u32 ch = (addr - IO_DMACA0) / 8;
-				DVRP_LOG("DVRP: DMAC{} enabled: A={:08x} B={:08x} src={:08x} dst={:08x}", ch, LoadBE32(&m_io[addr]),
-					LoadBE32(&m_io[addr + 4]), m_dma_addr[ch * 2], m_dma_addr[ch * 2 + 1]);
-			}
-			return;
-		}
 
 		m_io[addr] = value;
 	}
@@ -537,10 +543,127 @@ namespace DVRP
 			if ((ssr & SSR_RDRF) && (ssr & SSR_RIE))
 				request(VEC_UART_RX0 + ch);
 		}
+		for (u32 ch = 0; ch < 5; ch++)
+		{
+			const u32 b = LoadBE32(&m_io[IO_DMACA0 + 8 * ch + 4]);
+			const u32 dss = (b >> 16) & 7;
+			if (dss == DSS_END ? (b & DMACB_EDIE) : (dss && (b & DMACB_ERIE)))
+				request(VEC_DMAC0 + ch);
+		}
 		if (m_io[IO_DICR] & 1)
 			request(VEC_DELAYED);
 
 		m_cpu.SetInterruptRequest(best_vector, best_level);
+	}
+
+	// ---------------------------------------------------------------------------------------------------------------
+	// DMAC
+
+	void Board::RunDmac()
+	{
+		bool changed = false;
+		for (u32 ch = 0; ch < 5; ch++)
+			changed |= RunDmacChannel(ch);
+		if (changed)
+			UpdateInterrupts();
+	}
+
+	// Only what the firmware uses for the host data: channel 0 or 1 started by the DREQ pin (from the host ASIC),
+	// fly-by between the memory at DMADA and the host FIFO. Every block of BLK units is moved when the FIFO has
+	// it (IOP to DVRP) or at once (DVRP to IOP). Needs proper testing.
+	bool Board::RunDmacChannel(u32 ch)
+	{
+		u8* const regs = &m_io[IO_DMACA0 + 8 * ch];
+		u32 a = LoadBE32(regs);
+		u32 b = LoadBE32(regs + 4);
+		if (!(a & DMACA_DENB) || (a & DMACA_PAUS))
+			return false;
+
+		const u32 is = (a >> 24) & 0x1F;
+		const u32 type = b >> 30; // 1: fly-by memory to I/O, 2: fly-by I/O to memory
+		if (ch > 1 || (is != 0x0E && is != 0x0F) || (type != 1 && type != 2))
+		{
+			const u64 key = (static_cast<u64>(ch) << 32) | 0xD4AC0000u;
+			if (m_unknown_seen[key]++ == 0)
+				DVRP_LOG("DVRP: DMAC{} mode not emulated: A={:08x} B={:08x} SA={:08x} DA={:08x}", ch, a, b,
+					m_dma_addr[ch * 2], m_dma_addr[ch * 2 + 1]);
+			return false;
+		}
+
+		const u32 unit = 1u << ((b >> 26) & 3); // WS: byte, half-word, word
+		const u32 blk = ((a >> 16) & 0xF) ? ((a >> 16) & 0xF) : 16;
+		const u32 block_bytes = blk * unit;
+		const s32 step = static_cast<s32>(b & 0xFF) * ((b & DMACB_DADM) ? -1 : 1);
+		u32& mem = m_dma_addr[ch * 2 + 1];
+		u32 dtc = (a & 0xFFFF) ? (a & 0xFFFF) : 0x10000;
+		std::deque<u8>& fifo = (type == 2) ? m_host.to_fr : m_host.to_iop;
+
+		bool moved = false;
+		while (dtc > 0)
+		{
+			if (type == 2 && fifo.size() < block_bytes)
+				break;
+			// The data keeps its byte order: a string from the IOP reads the same on the DVRP.
+			for (u32 i = 0; i < blk; i++)
+			{
+				for (u32 j = 0; j < unit; j++)
+				{
+					if (type == 2)
+					{
+						Write8(mem + j, fifo.front());
+						fifo.pop_front();
+					}
+					else
+					{
+						fifo.push_back(Read8(mem + j));
+					}
+				}
+				mem += step;
+			}
+			dtc--;
+			moved = true;
+		}
+		if (!moved)
+			return false;
+
+		a = (a & 0xFFFF0000u) | (dtc & 0xFFFF);
+		if (dtc == 0)
+		{
+			DVRP_DEVLOG("DVRP: DMAC{} done, {} to {:08x}", ch, (type == 2) ? "IOP" : "DVRP", mem);
+			a &= ~DMACA_DENB;
+			b = (b & ~(7u << 16)) | (DSS_END << 16);
+		}
+		StoreBE32(regs, a);
+		StoreBE32(regs + 4, b);
+		return true;
+	}
+
+	void Board::HostDmaWrite(const u8* data, u32 size)
+	{
+		{
+			std::string text;
+			for (u32 i = 0; i < size && i < 48; i++)
+				text += (data[i] >= 0x20 && data[i] < 0x7F) ? static_cast<char>(data[i]) : '.';
+			DVRP_DEVLOG("DVRP: DMA from the IOP, {} bytes: {}", size, text);
+		}
+		m_host.to_fr.insert(m_host.to_fr.end(), data, data + size);
+		RunDmac();
+		m_host.sync &= ~2;
+	}
+
+	void Board::HostDmaRead(u8* data, u32 size)
+	{
+		RunDmac();
+		std::deque<u8>& fifo = m_host.to_iop;
+		const u32 n = std::min<u32>(size, static_cast<u32>(fifo.size()));
+		std::copy(fifo.begin(), fifo.begin() + n, data);
+		fifo.erase(fifo.begin(), fifo.begin() + n);
+		if (n < size)
+		{
+			DVRP_LOG("DVRP: DMA read of {} bytes, only {} available", size, n);
+			std::memset(data + n, 0, size - n);
+		}
+		m_host.sync &= ~2;
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -766,6 +889,23 @@ namespace DVRP
 		Host& h = m_host;
 		switch (offset)
 		{
+			case 0x004: return h.dma_dir;
+			case 0x008: return h.reset;
+			case 0x100: return h.sync;
+			case 0x108: return h.dma_blocks;
+			case 0x10C: return h.dma_width;
+			case 0x120:
+			case 0x122:
+			{
+				RunDmac();
+				u16 v = 0;
+				for (u32 i = 0; i < 2 && !h.to_iop.empty(); i++)
+				{
+					v |= static_cast<u16>(h.to_iop.front() << (8 * i));
+					h.to_iop.pop_front();
+				}
+				return v;
+			}
 			case 0x200: return h.intr_stat;
 			case 0x208: return h.intr_mask;
 			case 0x210: return h.cmd;
@@ -798,6 +938,33 @@ namespace DVRP
 		Host& h = m_host;
 		switch (offset)
 		{
+			case 0x004: // DMA direction
+				h.dma_dir = static_cast<u8>(value);
+				return;
+			case 0x008: // bit 0 cleared and set again resets the DVRP (needs proper testing, not emulated)
+				h.reset = value;
+				return;
+			case 0x100:
+				// Bit 0: switch to the direction in 0x004, done at once. Bit 1: a DMA starts, cleared when it ends.
+				h.sync = static_cast<u16>(value & ~1u);
+				return;
+			case 0x108:
+				h.dma_blocks = value;
+				return;
+			case 0x10C:
+				h.dma_width = value;
+				return;
+			case 0x120: // the rest of a transfer that isn't a whole block, low half first
+				h.pio_low = value;
+				return;
+			case 0x122:
+			{
+				const u8 bytes[4] = {static_cast<u8>(h.pio_low), static_cast<u8>(h.pio_low >> 8),
+					static_cast<u8>(value), static_cast<u8>(value >> 8)};
+				h.to_fr.insert(h.to_fr.end(), bytes, bytes + 4);
+				RunDmac();
+				return;
+			}
 			case 0x204: // acknowledge
 				h.intr_stat &= ~value;
 				UpdateHostIrq();

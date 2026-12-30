@@ -70,6 +70,12 @@ namespace DVRP
 		void (*host_irq)(void* opaque, bool asserted) = nullptr;
 		void* host_opaque = nullptr;
 
+		// Data path between the IOP (DEV9 DMA channel 8, or the PIO registers 0x120/0x122) and the DMAC of the
+		// MB91301. The IOP sets bit 1 of 0x100 before a DMA and waits until it is clear again.
+		bool HostDmaActive() const { return (m_host.sync & 2) != 0; }
+		void HostDmaWrite(const u8* data, u32 size);
+		void HostDmaRead(u8* data, u32 size);
+
 		u8* GetSDRAM() { return m_sdram.get(); }
 		u8* GetFlash() { return m_flash.get(); }
 
@@ -96,6 +102,9 @@ namespace DVRP
 		void UpdateAsicIrq();
 		u16 FlashRead(u32 offset);
 		void FlashWrite(u32 offset, u16 value);
+
+		void RunDmac();
+		bool RunDmacChannel(u32 ch);
 
 		void UpdateInterrupts();
 		void StepTimers(s32 cycles);
@@ -143,6 +152,14 @@ namespace DVRP
 			u32 asic_stat = 0; // ASIC interrupt status (FR 0x010100A4), bit 0 = command from the IOP
 			u32 asic_mask = 0; // FR 0x010100A8
 			bool irq = false;
+			u8 dma_dir = 0; // 0x004 bits 0-2: 0 DVRP to IOP, 1 IOP to DVRP (other values unknown)
+			u16 reset = 0; // 0x008
+			u16 sync = 0; // 0x100
+			u16 dma_blocks = 0; // 0x108, blocks of 128 bytes
+			u16 dma_width = 0; // 0x10C
+			u16 pio_low = 0; // 0x120, the low half of a word for the FIFO
+			std::deque<u8> to_fr; // data from the IOP, taken by a DMAC channel
+			std::deque<u8> to_iop; // data for the IOP, put there by a DMAC channel
 		} m_host;
 
 		// Registers of devices that aren't emulated: they read back what was written (byte granular).

@@ -20,6 +20,11 @@ namespace DVRP
 	u32 Read(u32 addr, int width);
 	void Write(u32 addr, u32 value, int width);
 
+	// DEV9 DMA channel 8: true if the transfer goes to the DVRP (SPEED DMA_CTRL bit 4 or 5, or a DVRP DMA started).
+	bool OwnsDma(u16 dma_ctrl);
+	void DmaWrite(const u8* data, u32 size);
+	void DmaRead(u8* data, u32 size);
+
 	// Runs the board up to the current IOP cycle.
 	void Async();
 } // namespace DVRP
