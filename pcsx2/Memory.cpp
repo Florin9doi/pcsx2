@@ -76,6 +76,9 @@ static u16 s_ba_current_reg = 0;
 // The video encoder (DVE) is an I2C device behind the registers at 0xba000000.
 static constexpr u16 DVE_I2C_WRITE = 0x42; // first byte is the register number, the others are its data
 static constexpr u16 DVE_I2C_READ = 0x43; // reads from the register selected by the last write
+// A second I2C device which the PSX (DESR) kernel writes to at boot (register, value), it waits for the ready bit.
+// Its purpose is unknown, the writes are only acknowledged. Needs proper testing.
+static constexpr u16 PSX_I2C_WRITE = 0x44;
 static constexpr u8 DVE_REG_CHIP_ID = 0x7E;
 static constexpr u8 DVE_REG_CHIP_REVISION = 0x7F;
 // The kernels of the 2002 BIOSes wait forever for a known chip (0x1C or 0x28) when the DVD player sets its video mode.
@@ -304,6 +307,12 @@ void ba0W16(u32 mem, u16 value)
 						s_dve_regs[reg] = s_ba[0x10 + i * 2] & 0xFF;
 				}
 
+				s_ba_command_executing = true;
+				s_ba_error_detected = false;
+			}
+			else if (s_ba[0x2] == PSX_I2C_WRITE)
+			{
+				DevCon.WriteLn("DVE: I2C device 44: write %02x = %02x (%u bytes)", s_ba[0x10] & 0xFF, s_ba[0x12] & 0xFF, size);
 				s_ba_command_executing = true;
 				s_ba_error_detected = false;
 			}
