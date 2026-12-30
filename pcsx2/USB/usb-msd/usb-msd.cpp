@@ -610,7 +610,6 @@ namespace usb_msd
 	{
 		int64_t lba;
 		uint32_t xfer_len;
-		int64_t lbas;
 		uint32_t *last_lba, *blk_len;
 
 		s->f.last_cmd = cbw->cmd[0];
@@ -674,15 +673,11 @@ namespace usb_msd
 				blk_len = (uint32_t*)&s->f.buf[8];
 				*blk_len = LBA_BLOCK_SIZE;
 
-				lbas = s->file_size / LBA_BLOCK_SIZE;
-				if (lbas > 0xFFFFFFFF)
-				{
-					s->f.result = COMMAND_FAILED;
-					set_sense(s, SENSE_CODE(OUT_OF_RANGE));
+				lba = s->file_size / LBA_BLOCK_SIZE;
+				if (lba > 0xFFFFFFFFull)
 					*last_lba = 0xFFFFFFFF;
-				}
 				else
-					*last_lba = static_cast<uint32_t>(lbas);
+					*last_lba = static_cast<uint32_t>(lba - 1);
 
 				*last_lba = bswap32(*last_lba);
 				*blk_len = bswap32(*blk_len);
@@ -694,7 +689,7 @@ namespace usb_msd
 			case READ_CAPACITY_10:
 				memset(s->f.buf, 0, sizeof(s->f.buf));
 
-				if (s->file_size == 0) //TODO
+				if (s->file_size == 0)
 				{
 					s->f.result = COMMAND_FAILED;
 					set_sense(s, SENSE_CODE(UNKNOWN_ERROR));
@@ -702,36 +697,71 @@ namespace usb_msd
 				}
 
 				last_lba = (uint32_t*)&s->f.buf[0];
-				blk_len = (uint32_t*)&s->f.buf[4]; //in bytes
-				//right?
-				*blk_len = LBA_BLOCK_SIZE; //descriptor is currently max 64 bytes for bulk though
+				blk_len = (uint32_t*)&s->f.buf[4];
+				*blk_len = LBA_BLOCK_SIZE;
 
-				lbas = s->file_size / LBA_BLOCK_SIZE;
-				if (lbas > 0xFFFFFFFF)
-				{
-					s->f.result = COMMAND_FAILED;
-					set_sense(s, SENSE_CODE(OUT_OF_RANGE));
+				lba = s->file_size / LBA_BLOCK_SIZE;
+				if (lba > 0xFFFFFFFFull)
 					*last_lba = 0xFFFFFFFF;
-				}
 				else
-					*last_lba = static_cast<uint32_t>(lbas);
-
+					*last_lba = static_cast<uint32_t>(lba - 1);
 
 				*last_lba = bswap32(*last_lba);
 				*blk_len = bswap32(*blk_len);
 				break;
 
-			case READ_12:
+			case SERVICE_ACTION_IN:
+			{
+				memset(s->f.buf, 0, sizeof(s->f.buf));
+				const u8 service_action = cbw->cmd[1] & 0x1f;
+				if (0x10 != service_action) // 0x10 = READ_CAPACITY_16
+				{
+					s->f.result = COMMAND_FAILED;
+					set_sense(s, SENSE_CODE(INVALID_OPCODE));
+					s->f.mode = USB_MSDM_CSW;
+					break;
+				}
+				if (s->file_size == 0)
+				{
+					s->f.result = COMMAND_FAILED;
+					set_sense(s, SENSE_CODE(UNKNOWN_ERROR));
+					break;
+				}
+
+				u32 *last_lba_msb = (u32*)&s->f.buf[0];
+				u32 *last_lba_lsb = (u32*)&s->f.buf[4];
+				blk_len = (uint32_t*)&s->f.buf[8];
+
+				lba = s->file_size / LBA_BLOCK_SIZE;
+				*last_lba_msb = bswap32(lba >> 32);
+				*last_lba_lsb = bswap32(lba & 0xffff'ffff);
+				*blk_len = bswap32(LBA_BLOCK_SIZE);
+				break;
+			}
+
 			case READ_10:
-				lba = bswap32(*(uint32_t*)&cbw->cmd[2]);
+			case READ_12:
+			case READ_16:
 				if (cbw->cmd[0] == READ_10)
+				{
+					lba = bswap32(*(uint32_t*)&cbw->cmd[2]);
 					xfer_len = bswap16(*(uint16_t*)&cbw->cmd[7]);
-				else
+				}
+				else if (cbw->cmd[0] == READ_12)
+				{
+					lba = bswap32(*(uint32_t*)&cbw->cmd[2]);
 					xfer_len = bswap32(*(uint32_t*)&cbw->cmd[6]);
+				}
+				else if (cbw->cmd[0] == READ_16)
+				{
+					const u64 lba_msb = bswap32(*(uint32_t*)&cbw->cmd[2]);
+					const u64 lba_lsb = bswap32(*(uint32_t*)&cbw->cmd[6]);
+					lba = (lba_msb << 32) | lba_lsb;
+					xfer_len = bswap32(*(uint32_t*)&cbw->cmd[10]);
+				}
 
 				s->f.data_len = xfer_len * LBA_BLOCK_SIZE;
 				s->f.file_op_tag = true;
-
 
 				if (xfer_len == 0) // nothing to do
 					break;
@@ -756,13 +786,26 @@ namespace usb_msd
 				//}
 				break;
 
-			case WRITE_12:
 			case WRITE_10:
-				lba = bswap32(*(uint32_t*)&cbw->cmd[2]);
+			case WRITE_12:
+			case WRITE_16:
 				if (cbw->cmd[0] == WRITE_10)
+				{
+					lba = bswap32(*(uint32_t*)&cbw->cmd[2]);
 					xfer_len = bswap16(*(uint16_t*)&cbw->cmd[7]);
-				else
+				}
+				else if (cbw->cmd[0] == WRITE_12)
+				{
+					lba = bswap32(*(uint32_t*)&cbw->cmd[2]);
 					xfer_len = bswap32(*(uint32_t*)&cbw->cmd[6]);
+				}
+				else if (cbw->cmd[0] == WRITE_16)
+				{
+					const u64 lba_msb = bswap32(*(uint32_t*)&cbw->cmd[2]);
+					const u64 lba_lsb = bswap32(*(uint32_t*)&cbw->cmd[6]);
+					lba = (lba_msb << 32) | lba_lsb;
+					xfer_len = bswap32(*(uint32_t*)&cbw->cmd[10]);
+				}
 
 				s->f.data_len = xfer_len * LBA_BLOCK_SIZE;
 				s->f.file_op_tag = true;
@@ -1082,7 +1125,7 @@ namespace usb_msd
 						*blk_len = bswap32(LBA_BLOCK_SIZE);
 
 						int64_t lbas = s->file_size / LBA_BLOCK_SIZE;
-						if (lbas > 0xFFFFFFFF)
+						if (lbas > 0xFFFFFFFFull)
 						{
 							*last_lba = bswap32(0xFFFFFFFF);
 						}
