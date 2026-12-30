@@ -78,6 +78,7 @@ void cpuReset()
 	EEMemoryTiming::ResetInstructionCache();
 	cpuRegs.CP0.n.Status.val= 0x70400004; //0x10900000 <-- wrong; // COP0 enabled | BEV = 1 | TS = 1
 	cpuRegs.CP0.n.PRid		= 0x00002e20; // PRevID = Revision ID, same as R5900
+	cpuRegs.CP0.n.Random	= 47;
 	fpuRegs.fprc[0]			= 0x00002e30; // fpu Revision..
 	fpuRegs.fprc[31]		= 0x01000001; // fpu Status/Control
 
@@ -102,7 +103,7 @@ void cpuReset()
 	CBreakPoints::ClearSkipFirst();
 }
 
-__ri void cpuException(u32 code, u32 bd)
+__ri void cpuException(u32 code, u32 bd, bool tlbRefill)
 {
 	bool errLevel2, checkStatus;
 	u32 offset = 0;
@@ -116,7 +117,9 @@ __ri void cpuException(u32 code, u32 bd)
 		errLevel2 = false;
 		checkStatus = (cpuRegs.CP0.n.Status.b.BEV == 0); //  for TLB/general exceptions
 
-		if (((code & 0x7C) >= 0x8) && ((code & 0x7C) <= 0xC))
+		// TLBL/TLBS use the refill vector (0x000) only when no entry matched;
+		// a matched entry with V=0 (TLB Invalid) uses the common vector (0x180).
+		if (((code & 0x7C) >= 0x8) && ((code & 0x7C) <= 0xC) && tlbRefill)
 			offset = 0x0; //TLB Refill
 		else if ((code & 0x7C) == 0x0)
 			offset = 0x200; //Interrupt
@@ -151,7 +154,9 @@ __ri void cpuException(u32 code, u32 bd)
 		cpuRegs.CP0.n.Status.b.EXL = 1;
 		if (bd)
 		{
-			Console.Warning("branch delay!!");
+			// Nothing unusual for software which pages its memory in on demand.
+			if (!vtlb_fullTlbMode)
+				Console.Warning("branch delay!!");
 			cpuRegs.CP0.n.EPC = cpuRegs.pc - 4;
 			cpuRegs.CP0.n.Cause |= 0x80000000;
 		}
@@ -175,12 +180,15 @@ __ri void cpuException(u32 code, u32 bd)
 	cpuUpdateOperationMode();
 }
 
-void cpuTlbMiss(u32 addr, u32 bd, u32 excode)
+static void cpuTlbFault(u32 addr, u32 bd, u32 excode, bool refill)
 {
-	// Avoid too much spamming on the interpreter
-	if (Cpu != &intCpu || IsDebugBuild) {
-		Console.Error("cpuTlbMiss pc:%x, cycl:%llx, addr: %x, status=%x, code=%x",
-				cpuRegs.pc, cpuRegs.cycle, addr, cpuRegs.CP0.n.Status.val, excode);
+	// Avoid too much spamming: software which fills its TLB lazily takes these all the time.
+	static u32 spam_count = 0;
+	// With full TLB emulation these are the normal way of working, thousands of them every second.
+	const bool log_all = (IsDebugBuild && !vtlb_fullTlbMode);
+	if (log_all || (Cpu != &intCpu && spam_count++ < 50)) {
+		Console.Error("cpuTlbFault (%s) pc:%x, cycl:%llx, addr: %x, status=%x, code=%x",
+				refill ? "refill" : ((excode == EXC_CODE_Mod) ? "modified" : "invalid"), cpuRegs.pc, cpuRegs.cycle, addr, cpuRegs.CP0.n.Status.val, excode);
 	}
 
 	cpuRegs.CP0.n.BadVAddr = addr;
@@ -189,7 +197,12 @@ void cpuTlbMiss(u32 addr, u32 bd, u32 excode)
 	cpuRegs.CP0.n.EntryHi = (addr & 0xFFFFE000) | (cpuRegs.CP0.n.EntryHi & 0x1FFF);
 
 	cpuRegs.pc -= 4;
-	cpuException(excode, bd);
+	cpuException(excode, bd, refill);
+}
+
+void cpuTlbMiss(u32 addr, u32 bd, u32 excode)
+{
+	cpuTlbFault(addr, bd, excode, true);
 }
 
 void cpuTlbMissR(u32 addr, u32 bd) {
@@ -198,6 +211,21 @@ void cpuTlbMissR(u32 addr, u32 bd) {
 
 void cpuTlbMissW(u32 addr, u32 bd) {
 	cpuTlbMiss(addr, bd, EXC_CODE_TLBS);
+}
+
+// TLB Invalid: entry matched but V=0. Same Cause codes as a refill, but
+// dispatched through the common exception vector (0x180).
+void cpuTlbInvalidR(u32 addr, u32 bd) {
+	cpuTlbFault(addr, bd, EXC_CODE_TLBL, false);
+}
+
+void cpuTlbInvalidW(u32 addr, u32 bd) {
+	cpuTlbFault(addr, bd, EXC_CODE_TLBS, false);
+}
+
+// TLB Modified: store to a page whose entry is valid, but has D=0.
+void cpuTlbModified(u32 addr, u32 bd) {
+	cpuTlbFault(addr, bd, EXC_CODE_Mod, false);
 }
 
 // sets a branch test to occur some time from an arbitrary starting point.

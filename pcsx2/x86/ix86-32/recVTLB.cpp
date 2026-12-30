@@ -64,6 +64,194 @@ static u32 GetAllocatedXMMBitmask()
 	return mask;
 }
 
+// --------------------------------------------------------------------------------------
+//  TLB exceptions in recompiled code
+// --------------------------------------------------------------------------------------
+// A loadstore which touches an unmapped (or invalid) page has to raise a TLB exception, with the guest
+// state exactly as it was before the instruction. The trouble is that part of that state lives in host
+// registers, and only the recompiler knows where. So the vtlb handler doesn't raise the exception, it
+// records it (see vtlb_recFaultState), and the loadstore checks for it once the handler returns. If one
+// is pending, it runs an "exception exit": code generated for that specific loadstore, which writes back
+// every dirty guest register and unflushed constant, raises the exception, and leaves the block. The
+// register cache is left untouched while generating it, since the normal path carries on as usual.
+//
+// - Loadstores compiled to the slow path (no fastmem, or a pc which faulted before) have their exit
+//   emitted inline, next to the handler call.
+// - Fastmem loadstores can't afford that, there are far too many of them and they nearly never fault.
+//   Instead the register state is recorded with the backpatch info, and the exit is generated as part
+//   of the backpatch thunk, if the loadstore faults on a page which raises a TLB exception.
+// - Loadstores to a constant address which is unmapped at compile time are compiled as if the address
+//   wasn't constant. The page will likely be mapped by the time the exception handler returns.
+//
+namespace
+{
+	// A guest register which lives in a host register, and has to be written back.
+	struct CachedGuestReg
+	{
+		u8 host;
+		u8 type;
+		s8 reg;
+	};
+
+	// The guest state which hasn't been written back to cpuRegs/fpuRegs/VU0 at some point of a block.
+	struct GuestState
+	{
+		u32 num_gprs = 0;
+		u32 num_xmms = 0;
+		u32 const_mask = 0;
+		CachedGuestReg gprs[iREGCNT_GPR];
+		CachedGuestReg xmms[iREGCNT_XMM];
+		u64 consts[32];
+
+		static constexpr u32 MAX_SERIALIZED_SIZE = 2 + sizeof(u32) + sizeof(gprs) + sizeof(xmms) + sizeof(consts);
+
+		void Capture();
+		u32 Serialize(u8* out) const;
+		void Deserialize(const u8* in, u32 size);
+		void EmitWriteback() const;
+	};
+
+	// Everything vtlb needs to store for a fastmem loadstore, taken from the current recompiler state.
+	struct FastmemExceptionInfo
+	{
+		u8 data[GuestState::MAX_SERIALIZED_SIZE];
+		vtlb_LoadStoreExceptionInfo info;
+
+		FastmemExceptionInfo()
+		{
+			GuestState state;
+			state.Capture();
+			info.state = data;
+			info.state_size = state.Serialize(data);
+			info.block_cycles = scaleblockcycles();
+			info.is_delay_slot = g_recompilingDelaySlot;
+		}
+	};
+} // namespace
+
+void GuestState::Capture()
+{
+	num_gprs = 0;
+	num_xmms = 0;
+	const_mask = 0;
+
+	for (u32 i = 0; i < iREGCNT_GPR; i++)
+	{
+		const _x86regs& r = x86regs[i];
+		if (r.inuse && (r.mode & MODE_WRITE) && r.type != X86TYPE_TEMP)
+			gprs[num_gprs++] = {static_cast<u8>(i), r.type, r.reg};
+	}
+
+	for (u32 i = 0; i < iREGCNT_XMM; i++)
+	{
+		const _xmmregs& r = xmmregs[i];
+		if (r.inuse && (r.mode & MODE_WRITE) && r.type != XMMTYPE_TEMP)
+			xmms[num_xmms++] = {static_cast<u8>(i), r.type, r.reg};
+	}
+
+	for (u32 i = 1; i < 32; i++)
+	{
+		if (GPR_IS_DIRTY_CONST(i))
+		{
+			const_mask |= (1u << i);
+			consts[i] = g_cpuConstRegs[i].UD[0];
+		}
+	}
+}
+
+u32 GuestState::Serialize(u8* out) const
+{
+	u8* ptr = out;
+	*(ptr++) = static_cast<u8>(num_gprs);
+	*(ptr++) = static_cast<u8>(num_xmms);
+	std::memcpy(ptr, &const_mask, sizeof(const_mask));
+	ptr += sizeof(const_mask);
+	std::memcpy(ptr, gprs, sizeof(CachedGuestReg) * num_gprs);
+	ptr += sizeof(CachedGuestReg) * num_gprs;
+	std::memcpy(ptr, xmms, sizeof(CachedGuestReg) * num_xmms);
+	ptr += sizeof(CachedGuestReg) * num_xmms;
+	for (u32 i = 1; i < 32; i++)
+	{
+		if (const_mask & (1u << i))
+		{
+			std::memcpy(ptr, &consts[i], sizeof(u64));
+			ptr += sizeof(u64);
+		}
+	}
+
+	return static_cast<u32>(ptr - out);
+}
+
+void GuestState::Deserialize(const u8* in, u32 size)
+{
+	num_gprs = 0;
+	num_xmms = 0;
+	const_mask = 0;
+	if (size == 0)
+		return;
+
+	const u8* ptr = in;
+	num_gprs = *(ptr++);
+	num_xmms = *(ptr++);
+	std::memcpy(&const_mask, ptr, sizeof(const_mask));
+	ptr += sizeof(const_mask);
+	pxAssert(num_gprs <= iREGCNT_GPR && num_xmms <= iREGCNT_XMM);
+	std::memcpy(gprs, ptr, sizeof(CachedGuestReg) * num_gprs);
+	ptr += sizeof(CachedGuestReg) * num_gprs;
+	std::memcpy(xmms, ptr, sizeof(CachedGuestReg) * num_xmms);
+	ptr += sizeof(CachedGuestReg) * num_xmms;
+	for (u32 i = 1; i < 32; i++)
+	{
+		if (const_mask & (1u << i))
+		{
+			std::memcpy(&consts[i], ptr, sizeof(u64));
+			ptr += sizeof(u64);
+		}
+	}
+
+	pxAssert(static_cast<u32>(ptr - in) == size);
+}
+
+void GuestState::EmitWriteback() const
+{
+	// The writeback functions work off the register cache, so make each entry look like it did when
+	// the state was captured, then put it back. Nothing else about the register cache may change.
+	for (u32 i = 0; i < num_gprs; i++)
+	{
+		const CachedGuestReg& r = gprs[i];
+		const _x86regs saved = x86regs[r.host];
+		x86regs[r.host].type = r.type;
+		x86regs[r.host].reg = r.reg;
+		_writebackX86Reg(r.host);
+		x86regs[r.host] = saved;
+	}
+
+	for (u32 i = 0; i < num_xmms; i++)
+	{
+		const CachedGuestReg& r = xmms[i];
+		const _xmmregs saved = xmmregs[r.host];
+		xmmregs[r.host].type = r.type;
+		xmmregs[r.host].reg = r.reg;
+		_writebackXMMreg(r.host);
+		xmmregs[r.host] = saved;
+	}
+
+	for (u32 i = 1; i < 32; i++)
+	{
+		if (const_mask & (1u << i))
+			xWriteImm64ToMem(&cpuRegs.GPR.r[i].UD[0], rax, consts[i]);
+	}
+}
+
+// Emits the exception exit for the loadstore which is being recompiled, at the current point of the block.
+static void DynGen_TlbExceptionExit()
+{
+	GuestState state;
+	state.Capture();
+	state.EmitWriteback();
+	recEmitTlbExceptionExit(pc, g_recompilingDelaySlot, scaleblockcycles());
+}
+
 /*
 	// Pseudo-Code For the following Dynarec Implementations -->
 
@@ -270,24 +458,55 @@ static u8* GetIndirectDispatcherPtr(int mode, int operandsize, int sign = 0)
 // the vtlb Indirect Dispatcher.
 //
 
+static int GetOperandSizeIndex(int bits)
+{
+	switch (bits)
+	{
+		case   8: return 0;
+		case  16: return 1;
+		case  32: return 2;
+		case  64: return 3;
+		case 128: return 4;
+		jNO_DEFAULT;
+	}
+	return 0;
+}
+
 template <typename GenDirectFn>
 static void DynGen_HandlerTest(const GenDirectFn& gen_direct, int mode, int bits, bool sign = false)
 {
-	int szidx = 0;
-	switch (bits)
-	{
-		case   8: szidx = 0; break;
-		case  16: szidx = 1; break;
-		case  32: szidx = 2; break;
-		case  64: szidx = 3; break;
-		case 128: szidx = 4; break;
-		jNO_DEFAULT;
-	}
+	const int szidx = GetOperandSizeIndex(bits);
 	xForwardJS8 to_handler;
 	gen_direct();
 	xForwardJump8 done;
 	to_handler.SetTarget();
 	xFastCall(GetIndirectDispatcherPtr(mode, szidx, sign));
+	done.SetTarget();
+}
+
+// ------------------------------------------------------------------------
+// Same as DynGen_HandlerTest, but the handler is allowed to hit a TLB fault. If it does, the code
+// generated by gen_fault runs once the handler returns. That code has to leave the block, the
+// loadstore did not happen.
+//
+template <typename GenDirectFn, typename GenFaultFn>
+static void DynGen_HandlerTestWithFault(const GenDirectFn& gen_direct, const GenFaultFn& gen_fault, int mode, int bits, bool sign = false)
+{
+	const int szidx = GetOperandSizeIndex(bits);
+	xForwardJS8 to_handler;
+	gen_direct();
+	xForwardJump32 done;
+	to_handler.SetTarget();
+
+	xMOV(ptr8[&vtlb_recFaultState], static_cast<int>(VTLB_RECFAULT_ARMED));
+	xFastCall(GetIndirectDispatcherPtr(mode, szidx, sign));
+
+	// MOV doesn't touch the flags, so we can go back to idle before acting on the comparison.
+	xCMP(ptr8[&vtlb_recFaultState], static_cast<int>(VTLB_RECFAULT_PENDING));
+	xMOV(ptr8[&vtlb_recFaultState], static_cast<int>(VTLB_RECFAULT_IDLE));
+	xForwardJNE32 no_fault;
+	gen_fault();
+	no_fault.SetTarget();
 	done.SetTarget();
 }
 
@@ -389,36 +608,44 @@ void vtlb_DynGenDispatchers()
 // Recompiled input registers:
 //   ecx - source address to read from
 //   Returns read value in eax.
+static int DynGen_SlowReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_ReadRegAllocCallback dest_reg_alloc)
+{
+	iFlushCall(FLUSH_FULLVTLB);
+
+	DynGen_PrepRegs(addr_reg, -1, bits, xmm);
+	DynGen_HandlerTestWithFault([bits, sign]() { DynGen_DirectRead(bits, sign); }, DynGen_TlbExceptionExit, 0, bits, sign && bits < 64);
+
+	int x86_dest_reg;
+	if (!xmm)
+	{
+		x86_dest_reg = dest_reg_alloc ? dest_reg_alloc() : (_freeX86reg(eax), eax.GetId());
+		xMOV(xRegister64(x86_dest_reg), rax);
+	}
+	else
+	{
+		// we shouldn't be loading any FPRs which aren't 32bit..
+		// we use MOVD here despite it being floating-point data, because we're going int->float reinterpret.
+		pxAssert(bits == 32);
+		x86_dest_reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0);
+		xMOVDZX(xRegisterSSE(x86_dest_reg), eax);
+	}
+
+	return x86_dest_reg;
+}
+
 int vtlb_DynGenReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_ReadRegAllocCallback dest_reg_alloc)
 {
 	pxAssume(bits <= 64);
 	EmitRAMReadWait(addr_reg);
 
-	int x86_dest_reg;
 	if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
-	{
-		iFlushCall(FLUSH_FULLVTLB);
+		return DynGen_SlowReadNonQuad(bits, sign, xmm, addr_reg, dest_reg_alloc);
 
-		DynGen_PrepRegs(addr_reg, -1, bits, xmm);
-		DynGen_HandlerTest([bits, sign]() { DynGen_DirectRead(bits, sign); }, 0, bits, sign && bits < 64);
+	// This has to be captured before allocating the destination. If the load faults, the old value of
+	// that register is still guest state, and the allocator is free to drop it since it gets overwritten.
+	const FastmemExceptionInfo exception_info;
 
-		if (!xmm)
-		{
-			x86_dest_reg = dest_reg_alloc ? dest_reg_alloc() : (_freeX86reg(eax), eax.GetId());
-			xMOV(xRegister64(x86_dest_reg), rax);
-		}
-		else
-		{
-			// we shouldn't be loading any FPRs which aren't 32bit..
-			// we use MOVD here despite it being floating-point data, because we're going int->float reinterpret.
-			pxAssert(bits == 32);
-			x86_dest_reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0);
-			xMOVDZX(xRegisterSSE(x86_dest_reg), eax);
-		}
-
-		return x86_dest_reg;
-	}
-
+	int x86_dest_reg;
 	const u8* codeStart;
 	const xAddressReg x86addr(addr_reg);
 	if (!xmm)
@@ -460,7 +687,7 @@ int vtlb_DynGenReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_Rea
 	vtlb_AddLoadStoreInfo((uptr)codeStart, static_cast<u32>(x86Ptr - codeStart),
 		pc, GetAllocatedGPRBitmask(), GetAllocatedXMMBitmask(),
 		static_cast<u8>(addr_reg), static_cast<u8>(x86_dest_reg),
-		static_cast<u8>(bits), sign, true, xmm);
+		static_cast<u8>(bits), sign, true, xmm, exception_info.info);
 
 	return x86_dest_reg;
 }
@@ -480,7 +707,7 @@ int vtlb_DynGenReadNonQuad_Const(u32 bits, bool sign, bool xmm, u32 addr_const, 
 
 	int x86_dest_reg;
 	auto vmv = vtlbdata.vmap[addr_const >> VTLB_PAGE_BITS];
-	if (!vmv.isHandler(addr_const))
+	if (!vmv.isHandler(addr_const) && !vtlb_IsTlbManagedAddress(addr_const))
 	{
 		auto ppf = vmv.assumePtr(addr_const);
 		if (!xmm)
@@ -510,6 +737,14 @@ int vtlb_DynGenReadNonQuad_Const(u32 bits, bool sign, bool xmm, u32 addr_const, 
 			x86_dest_reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0);
 			xMOVSSZX(xRegisterSSE(x86_dest_reg), ptr32[(float*)ppf]);
 		}
+	}
+	else if (vtlb_IsTlbFaultAddress(addr_const) || vtlb_IsTlbManagedAddress(addr_const))
+	{
+		// This raises a TLB exception, unless the page gets mapped before the code runs (again), which is
+		// exactly what an exception handler would do. So we can't do the lookup ahead of time.
+		iFlushCall(FLUSH_FULLVTLB);
+		xMOV(arg1regd, addr_const);
+		x86_dest_reg = DynGen_SlowReadNonQuad(bits, sign, xmm, arg1regd.GetId(), dest_reg_alloc);
 	}
 	else
 	{
@@ -580,24 +815,30 @@ int vtlb_DynGenReadNonQuad_Const(u32 bits, bool sign, bool xmm, u32 addr_const, 
 	return x86_dest_reg;
 }
 
+static int DynGen_SlowReadQuad(u32 bits, vtlb_ReadRegAllocCallback dest_reg_alloc)
+{
+	iFlushCall(FLUSH_FULLVTLB);
+
+	DynGen_PrepRegs(arg1regd.GetId(), -1, bits, true);
+	DynGen_HandlerTestWithFault([bits]() { DynGen_DirectRead(bits, false); }, DynGen_TlbExceptionExit, 0, bits);
+
+	const int reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0); // Handler returns in xmm0
+	if (reg >= 0)
+		xMOVAPS(xRegisterSSE(reg), xmm0);
+
+	return reg;
+}
+
 int vtlb_DynGenReadQuad(u32 bits, int addr_reg, vtlb_ReadRegAllocCallback dest_reg_alloc)
 {
 	pxAssume(bits == 128);
 	EmitRAMReadWait(addr_reg);
 
 	if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
-	{
-		iFlushCall(FLUSH_FULLVTLB);
+		return DynGen_SlowReadQuad(bits, dest_reg_alloc);
 
-		DynGen_PrepRegs(arg1regd.GetId(), -1, bits, true);
-		DynGen_HandlerTest([bits]() {DynGen_DirectRead(bits, false); },  0, bits);
-
-		const int reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0); // Handler returns in xmm0
-		if (reg >= 0)
-			xMOVAPS(xRegisterSSE(reg), xmm0);
-
-		return reg;
-	}
+	// See vtlb_DynGenReadNonQuad() for why this goes before allocating the destination.
+	const FastmemExceptionInfo exception_info;
 
 	const int reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0); // Handler returns in xmm0
 	const u8* codeStart = x86Ptr;
@@ -611,7 +852,7 @@ int vtlb_DynGenReadQuad(u32 bits, int addr_reg, vtlb_ReadRegAllocCallback dest_r
 	vtlb_AddLoadStoreInfo((uptr)codeStart, static_cast<u32>(x86Ptr - codeStart),
 		pc, GetAllocatedGPRBitmask(), GetAllocatedXMMBitmask(),
 		static_cast<u8>(arg1reg.GetId()), static_cast<u8>(reg),
-		static_cast<u8>(bits), false, true, true);
+		static_cast<u8>(bits), false, true, true, exception_info.info);
 
 	return reg;
 }
@@ -629,12 +870,19 @@ int vtlb_DynGenReadQuad_Const(u32 bits, u32 addr_const, vtlb_ReadRegAllocCallbac
 
 	int reg;
 	auto vmv = vtlbdata.vmap[addr_const >> VTLB_PAGE_BITS];
-	if (!vmv.isHandler(addr_const))
+	if (!vmv.isHandler(addr_const) && !vtlb_IsTlbManagedAddress(addr_const))
 	{
 		void* ppf = reinterpret_cast<void*>(vmv.assumePtr(addr_const));
 		reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0);
 		if (reg >= 0)
 			xMOVAPS(xRegisterSSE(reg), ptr128[ppf]);
+	}
+	else if (vtlb_IsTlbFaultAddress(addr_const) || vtlb_IsTlbManagedAddress(addr_const))
+	{
+		// Can't do the lookup ahead of time, see vtlb_DynGenReadNonQuad_Const().
+		iFlushCall(FLUSH_FULLVTLB);
+		xMOV(arg1regd, addr_const);
+		reg = DynGen_SlowReadQuad(bits, dest_reg_alloc);
 	}
 	else
 	{
@@ -654,6 +902,14 @@ int vtlb_DynGenReadQuad_Const(u32 bits, u32 addr_const, vtlb_ReadRegAllocCallbac
 
 //////////////////////////////////////////////////////////////////////////////////////////
 //                            Dynarec Store Implementations
+
+static void DynGen_SlowWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
+{
+	iFlushCall(FLUSH_FULLVTLB);
+
+	DynGen_PrepRegs(addr_reg, value_reg, sz, xmm);
+	DynGen_HandlerTestWithFault([sz]() { DynGen_DirectWrite(sz); }, DynGen_TlbExceptionExit, 1, sz);
+}
 
 void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
 {
@@ -713,13 +969,11 @@ void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
 
 	if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 	{
-		iFlushCall(FLUSH_FULLVTLB);
-
-		DynGen_PrepRegs(addr_reg, value_reg, sz, xmm);
-		DynGen_HandlerTest([sz]() { DynGen_DirectWrite(sz); }, 1, sz);
+		DynGen_SlowWrite(sz, xmm, addr_reg, value_reg);
 		return;
 	}
 
+	const FastmemExceptionInfo exception_info;
 	const u8* codeStart = x86Ptr;
 
 	const xAddressReg vaddr_reg(addr_reg);
@@ -766,7 +1020,7 @@ void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
 	vtlb_AddLoadStoreInfo((uptr)codeStart, static_cast<u32>(x86Ptr - codeStart),
 		pc, GetAllocatedGPRBitmask(), GetAllocatedXMMBitmask(),
 		static_cast<u8>(addr_reg), static_cast<u8>(value_reg),
-		static_cast<u8>(sz), false, false, xmm);
+		static_cast<u8>(sz), false, false, xmm, exception_info.info);
 }
 
 
@@ -833,7 +1087,7 @@ void vtlb_DynGenWrite_Const(u32 bits, bool xmm, u32 addr_const, int value_reg)
 #endif
 
 	auto vmv = vtlbdata.vmap[addr_const >> VTLB_PAGE_BITS];
-	if (!vmv.isHandler(addr_const))
+	if (!vmv.isHandler(addr_const) && !vtlb_IsTlbManagedAddress(addr_const))
 	{
 		auto ppf = vmv.assumePtr(addr_const);
 		if (!xmm)
@@ -874,6 +1128,13 @@ void vtlb_DynGenWrite_Const(u32 bits, bool xmm, u32 addr_const, int value_reg)
 					jNO_DEFAULT
 			}
 		}
+	}
+	else if (vtlb_IsTlbFaultAddress(addr_const) || vtlb_IsTlbManagedAddress(addr_const))
+	{
+		// Can't do the lookup ahead of time, see vtlb_DynGenReadNonQuad_Const().
+		iFlushCall(FLUSH_FULLVTLB);
+		xMOV(arg1regd, addr_const);
+		DynGen_SlowWrite(bits, xmm, arg1regd.GetId(), value_reg);
 	}
 	else
 	{
@@ -946,7 +1207,7 @@ void vtlb_DynV2P()
 
 void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, u32 guest_addr,
 	u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register,
-	u8 size_in_bits, bool is_signed, bool is_load, bool is_xmm)
+	u8 size_in_bits, bool is_signed, bool is_load, bool is_xmm, const vtlb_LoadStoreExceptionInfo& exception_info)
 {
 	static constexpr u32 GPR_SIZE = 8;
 	static constexpr u32 XMM_SIZE = 16;
@@ -964,29 +1225,81 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		address_register, data_register, size_in_bits, is_signed, is_load);
 #endif
 
+	// Every thunk gets an exception exit. The address which got us here says nothing about the next one:
+	// the same loadstore can hit MMIO now, and a page which the guest unmapped later on.
+	GuestState guest_state;
+	{
+		// The exit writes guest registers back from the host registers they were in before the loadstore.
+		// For loads, those may have been released since to make room for the destination (which is why
+		// they aren't in the bitmasks), but they still have to make it through the handler call.
+		guest_state.Deserialize(exception_info.state, exception_info.state_size);
+		for (u32 i = 0; i < guest_state.num_gprs; i++)
+			gpr_bitmask |= (1u << guest_state.gprs[i].host);
+		for (u32 i = 0; i < guest_state.num_xmms; i++)
+			fpr_bitmask |= (1u << guest_state.xmms[i].host);
+	}
+
 	u8* thunk = recBeginThunk();
 
-	// save regs
-	u32 num_gprs = 0;
-	u32 num_fprs = 0;
-
-	const u32 arg1id = static_cast<u32>(arg1reg.GetId());
-	const u32 arg2id = static_cast<u32>(arg2reg.GetId());
-	const u32 arg3id = static_cast<u32>(arg3reg.GetId());
-
+	// Work out which registers have to be preserved. The destination of a load is about to be overwritten,
+	// so there's no point in restoring it. Unless the load faults, that is: then it never happened, and the
+	// register may well be holding guest state which the exception exit is going to write back.
+	u32 save_gprs = 0;
+	u32 save_fprs = 0;
 	for (u32 i = 0; i < iREGCNT_GPR; i++)
 	{
-		if ((gpr_bitmask & (1u << i)) && (i == arg1id || i == arg2id || xRegisterBase::IsCallerSaved(i)) && (!is_load || is_xmm || data_register != i))
-			num_gprs++;
+		if ((gpr_bitmask & (1u << i)) && xRegisterBase::IsCallerSaved(i))
+			save_gprs |= (1u << i);
 	}
 	for (u32 i = 0; i < iREGCNT_XMM; i++)
 	{
-		if (fpr_bitmask & (1u << i) && xRegisterSSE::IsCallerSaved(i) && (!is_load || !is_xmm || data_register != i))
-			num_fprs++;
+		if ((fpr_bitmask & (1u << i)) && xRegisterSSE::IsCallerSaved(i))
+			save_fprs |= (1u << i);
 	}
 
+	u32 restore_gprs = save_gprs;
+	u32 restore_fprs = save_fprs;
+	if (is_load)
+	{
+		if (is_xmm)
+			restore_fprs &= ~(1u << data_register);
+		else
+			restore_gprs &= ~(1u << data_register);
+	}
+	const u32 num_gprs = std::popcount(save_gprs);
+	const u32 num_fprs = std::popcount(save_fprs);
 	const u32 stack_size = (((num_gprs + 1) & ~1u) * GPR_SIZE) + (num_fprs * XMM_SIZE) + SHADOW_SIZE;
 
+	// Restores the given subset of the saved registers, and releases the stack frame.
+	const auto restore_regs = [save_gprs, save_fprs, stack_size](u32 gprs, u32 fprs) {
+		if (stack_size == 0)
+			return;
+
+		u32 stack_offset = SHADOW_SIZE;
+		for (u32 i = 0; i < iREGCNT_XMM; i++)
+		{
+			if (!(save_fprs & (1u << i)))
+				continue;
+
+			if (fprs & (1u << i))
+				xMOVAPS(xRegisterSSE(i), ptr128[rsp + stack_offset]);
+			stack_offset += XMM_SIZE;
+		}
+
+		for (u32 i = 0; i < iREGCNT_GPR; i++)
+		{
+			if (!(save_gprs & (1u << i)))
+				continue;
+
+			if (gprs & (1u << i))
+				xMOV(xRegister64(i), ptr64[rsp + stack_offset]);
+			stack_offset += GPR_SIZE;
+		}
+
+		xADD(rsp, stack_size);
+	};
+
+	// save regs
 	if (stack_size > 0)
 	{
 		xSUB(rsp, stack_size);
@@ -994,7 +1307,7 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		u32 stack_offset = SHADOW_SIZE;
 		for (u32 i = 0; i < iREGCNT_XMM; i++)
 		{
-			if (fpr_bitmask & (1u << i) && xRegisterSSE::IsCallerSaved(i) && (!is_load || !is_xmm || data_register != i))
+			if (save_fprs & (1u << i))
 			{
 				xMOVAPS(ptr128[rsp + stack_offset], xRegisterSSE(i));
 				stack_offset += XMM_SIZE;
@@ -1003,7 +1316,7 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 
 		for (u32 i = 0; i < iREGCNT_GPR; i++)
 		{
-			if ((gpr_bitmask & (1u << i)) && (i == arg1id || i == arg2id || i == arg3id || xRegisterBase::IsCallerSaved(i)) && (!is_load || is_xmm || data_register != i))
+			if (save_gprs & (1u << i))
 			{
 				xMOV(ptr64[rsp + stack_offset], xRegister64(i));
 				stack_offset += GPR_SIZE;
@@ -1011,10 +1324,20 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		}
 	}
 
+	// Runs instead of the rest of the thunk when the handler hit a TLB fault. Gets every host register
+	// back to how the loadstore found it, since that's what the guest state was captured against.
+	const auto gen_fault = [&]() {
+		restore_regs(save_gprs, save_fprs);
+		guest_state.EmitWriteback();
+		recEmitTlbExceptionExit(guest_pc, exception_info.is_delay_slot, exception_info.block_cycles);
+	};
+
 	if (is_load)
 	{
 		DynGen_PrepRegs(address_register, -1, size_in_bits, is_xmm);
-		DynGen_HandlerTest([size_in_bits, is_signed]() {DynGen_DirectRead(size_in_bits, is_signed); },  0, size_in_bits, is_signed && size_in_bits <= 32);
+
+		const auto gen_direct = [size_in_bits, is_signed]() { DynGen_DirectRead(size_in_bits, is_signed); };
+		DynGen_HandlerTestWithFault(gen_direct, gen_fault, 0, size_in_bits, is_signed && size_in_bits <= 32);
 
 		if (size_in_bits == 128)
 		{
@@ -1059,33 +1382,13 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		}
 
 		DynGen_PrepRegs(address_register, data_register, size_in_bits, is_xmm);
-		DynGen_HandlerTest([size_in_bits]() { DynGen_DirectWrite(size_in_bits); }, 1, size_in_bits);
+
+		const auto gen_direct = [size_in_bits]() { DynGen_DirectWrite(size_in_bits); };
+		DynGen_HandlerTestWithFault(gen_direct, gen_fault, 1, size_in_bits);
 	}
 
 	// restore regs
-	if (stack_size > 0)
-	{
-		u32 stack_offset = SHADOW_SIZE;
-		for (u32 i = 0; i < iREGCNT_XMM; i++)
-		{
-			if (fpr_bitmask & (1u << i) && xRegisterSSE::IsCallerSaved(i) && (!is_load || !is_xmm || data_register != i))
-			{
-				xMOVAPS(xRegisterSSE(i), ptr128[rsp + stack_offset]);
-				stack_offset += XMM_SIZE;
-			}
-		}
-
-		for (u32 i = 0; i < iREGCNT_GPR; i++)
-		{
-			if ((gpr_bitmask & (1u << i)) && (i == arg1id || i == arg2id || i == arg3id || xRegisterBase::IsCallerSaved(i)) && (!is_load || is_xmm || data_register != i))
-			{
-				xMOV(xRegister64(i), ptr64[rsp + stack_offset]);
-				stack_offset += GPR_SIZE;
-			}
-		}
-
-		xADD(rsp, stack_size);
-	}
+	restore_regs(restore_gprs, restore_fprs);
 
 	xJMP((void*)(code_address + code_size));
 

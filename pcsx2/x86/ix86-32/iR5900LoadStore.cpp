@@ -431,7 +431,7 @@ void recSWL()
 	if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 		iFlushCall(FLUSH_FULLVTLB);
 
-	xForwardJE8 skip;
+	xForwardJE32 skip; // spans a loadstore, which is too big for a short jump with a TLB exception exit
 	xSHL(temp, 3);
 
 	vtlb_DynGenReadNonQuad(32, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
@@ -506,7 +506,7 @@ void recSWR()
 	if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 		iFlushCall(FLUSH_FULLVTLB);
 
-	xForwardJE8 skip;
+	xForwardJE32 skip; // spans a loadstore, which is too big for a short jump with a TLB exception exit
 	xSHL(temp, 3);
 
 	vtlb_DynGenReadNonQuad(32, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
@@ -842,7 +842,7 @@ void recSDL()
 		if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 			iFlushCall(FLUSH_FULLVTLB);
 
-		xForwardJE8 skip;
+		xForwardJE32 skip; // spans a loadstore, which is too big for a short jump with a TLB exception exit
 		xADD(temp1, 1);
 		vtlb_DynGenReadNonQuad(64, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
 
@@ -928,7 +928,7 @@ void recSDR()
 		if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 			iFlushCall(FLUSH_FULLVTLB);
 
-		xForwardJE8 skip;
+		xForwardJE32 skip; // spans a loadstore, which is too big for a short jump with a TLB exception exit
 		vtlb_DynGenReadNonQuad(64, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
 
 		xMOV(edx, 64);

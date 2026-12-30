@@ -911,6 +911,15 @@ void SYSCALL()
 {
 	u8 call;
 
+	// Everything below peeks at calls into the BIOS kernel. A guest which brought its own kernel has
+	// its own syscall convention, whatever is in v1 means nothing to us.
+	if (vtlb_fullTlbMode)
+	{
+		cpuRegs.pc -= 4;
+		cpuException(0x20, cpuRegs.branch);
+		return;
+	}
+
 	if (cpuRegs.GPR.n.v1.SL[0] < 0)
 		call = (u8)(-cpuRegs.GPR.n.v1.SL[0]);
 	else

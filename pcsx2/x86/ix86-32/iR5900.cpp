@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "COP0.h"
 #include "CDVD/CDVD.h"
 #include "DebugTools/Breakpoints.h"
 #include "Elfheader.h"
@@ -52,7 +53,56 @@ u32 maxrecmem = 0;
 alignas(16) static uptr recLUT[_64kb];
 alignas(16) static u32 hwLUT[_64kb];
 
-static __fi u32 HWADDR(u32 mem) { return hwLUT[mem >> 16] + mem; }
+// --------------------------------------------------------------------------------------
+//  Code in TLB-mapped pages
+// --------------------------------------------------------------------------------------
+// Blocks are tracked by the physical address of their code. For kseg0/kseg1, and for kuseg as long as
+// the guest leaves memory management to the BIOS kernel, getting there from a pc is a fixed offset
+// (hwLUT), and recLUT takes a jump straight to the block.
+//
+// With full TLB emulation (see vtlb.h) what's behind a pc in kuseg/kseg2/kseg3 depends on the TLB,
+// and changes all the time. In that mode:
+//  - recLUT sends jumps into those segments to DispatcherTlb, which translates the pc and raises the
+//    TLB exception if the instruction can't be fetched.
+//  - Every block checks on entry that it was compiled for the pc it's being entered with, since the
+//    same physical page can show up at several virtual addresses. On a mismatch it's recompiled.
+//  - Blocks never extend past their page, and are only linked directly to blocks in the same virtual
+//    page or in kseg0/kseg1. Everything else goes through the dispatcher, so a block only ever runs
+//    when its page is mapped where the block expects it.
+//  - A branch in the last word of a page gets its own block, which checks that the page holding its
+//    delay slot is still mapped to the same code.
+static bool s_rec_tlb_mode = false;
+static u32 s_recStartPC = 0; // virtual pc of the block being recompiled
+
+static __fi bool recIsTlbPC(u32 addr)
+{
+	return (s_rec_tlb_mode && vtlb_IsTlbMappedSegment(addr));
+}
+
+static __fi u32 HWADDR(u32 mem)
+{
+	if (recIsTlbPC(mem)) [[unlikely]]
+	{
+		// Callers make sure that the address is mapped. If not, end up somewhere harmless.
+		u32 paddr = 0x1ffffffc;
+		vtlb_TranslateCodeAddress(mem, &paddr);
+		return paddr;
+	}
+
+	return hwLUT[mem >> 16] + mem;
+}
+
+// Block lookup by physical address.
+static __fi BASEBLOCK* HW_GETBLOCK(u32 hwaddr)
+{
+	return PC_GETBLOCK(hwaddr | 0x80000000u);
+}
+
+// Host pointer to the instruction at a (virtual) pc.
+static __fi void* recPSM(u32 vaddr)
+{
+	return recIsTlbPC(vaddr) ? PSM(HWADDR(vaddr)) : PSM(vaddr);
+}
 
 u32 s_nBlockCycles = 0; // cycles of current block recompiling
 bool s_nBlockInterlocked = false; // Block is VU0 interlocked
@@ -73,6 +123,7 @@ eeProfiler EE::Profiler;
 static DynamicHeapArray<u8, 4096> recRAMCopy;
 static DynamicHeapArray<BASEBLOCK, 4096> recLutReserve_RAM;
 static DynamicHeapArray<BASEBLOCK, 4096> recLutUnmapped;
+static DynamicHeapArray<BASEBLOCK, 4096> recLutTlb;
 static size_t recLutEntries;
 static bool extraRam;
 
@@ -103,7 +154,6 @@ static u32 s_instructionCacheBlockPC;
 
 static void iBranchTest(u32 newpc = 0xffffffff);
 static void ClearRecLUT(BASEBLOCK* base, int count);
-static u32 scaleblockcycles();
 static void recExitExecution();
 
 static void BeginInstructionCacheBlock()
@@ -399,6 +449,10 @@ static void recRecompile(const u32 startpc);
 static void dyna_block_discard(u32 start, u32 sz);
 static void dyna_page_reset(u32 start, u32 sz);
 static void recError(u32 error);
+static void recUnalignedJump();
+static const void* recTlbDispatch();
+static void recBlockAliasMismatch();
+void recClear(u32 addr, u32 size);
 
 static const void* DispatcherEvent = nullptr;
 static const void* DispatcherReg = nullptr;
@@ -407,6 +461,8 @@ static const void* EnterRecompiledCode = nullptr;
 static const void* DispatchBlockDiscard = nullptr;
 static const void* DispatchPageReset = nullptr;
 static const void* UnmappedRecLUTPage = nullptr;
+static const void* DispatcherTlb = nullptr;
+static const void* DispatchBlockAlias = nullptr;
 
 static void recEventTest()
 {
@@ -525,6 +581,24 @@ static const void* _DynGen_UnmappedRecLUTPage()
 	return retval;
 }
 
+// Target of every jump into a TLB-mapped segment, when the TLB is fully emulated.
+static const void* _DynGen_DispatcherTlb()
+{
+	u8* retval = xGetAlignedCallTarget();
+	xFastCall((const void*)recTlbDispatch);
+	xJMP(rax);
+	return retval;
+}
+
+// Where blocks go when they find out that they aren't the right code for the current pc.
+static const void* _DynGen_DispatchBlockAlias()
+{
+	u8* retval = xGetPtr();
+	xFastCall((const void*)recBlockAliasMismatch);
+	xJMP(DispatcherReg);
+	return retval;
+}
+
 static void _DynGen_Dispatchers()
 {
 	const u8* start = xGetAlignedCallTarget();
@@ -539,6 +613,8 @@ static void _DynGen_Dispatchers()
 	DispatchBlockDiscard = _DynGen_DispatchBlockDiscard();
 	DispatchPageReset = _DynGen_DispatchPageReset();
 	UnmappedRecLUTPage = _DynGen_UnmappedRecLUTPage();
+	DispatcherTlb = _DynGen_DispatcherTlb();
+	DispatchBlockAlias = _DynGen_DispatchBlockAlias();
 
 	recBlocks.SetJITCompile(JITCompile);
 
@@ -565,6 +641,142 @@ static void recError(u32 error)
 	recExitExecution();
 }
 
+// Raises the TLB exception for an instruction which can't be fetched. The delay slot variant is for
+// the slot of a branch which did get fetched: the exception restarts from the branch.
+static void recRaiseFetchFault(u32 vaddr, int result, bool is_delay_slot)
+{
+	if (result == VTLB_CODE_NOT_MEMORY)
+	{
+		Host::ReportErrorAsync("R5900 Exception", fmt::format("Jump to a page which isn't backed by memory (PC: 0x{:08x})", vaddr));
+		VMManager::SetPaused(true);
+		recExitExecution();
+		return;
+	}
+
+	// Interpreter convention, the exception code expects pc to be past the faulting instruction.
+	cpuRegs.pc = vaddr + 4;
+	if (result == VTLB_CODE_INVALID)
+		cpuTlbInvalidR(vaddr, is_delay_slot);
+	else
+		cpuTlbMissR(vaddr, is_delay_slot);
+}
+
+// cpuRegs.pc isn't a multiple of 4. Called with all the guest state flushed.
+static void recUnalignedJump()
+{
+	if (!vtlb_fullTlbMode)
+	{
+		recError(1);
+		return;
+	}
+
+	// The guest's kernel deals with processes which do this, it's an address error on fetch.
+	cpuRegs.CP0.n.BadVAddr = cpuRegs.pc;
+	cpuException(0x10, false); // AdEL
+}
+
+// Returns the host code to run for cpuRegs.pc, which is in a TLB-mapped segment.
+static const void* recTlbDispatch()
+{
+	const u32 vpc = cpuRegs.pc;
+	if (vpc & 3) [[unlikely]]
+	{
+		recUnalignedJump();
+		return DispatcherReg;
+	}
+
+	u32 paddr;
+	const int result = vtlb_TranslateCodeAddress(vpc, &paddr);
+	if (result != VTLB_CODE_OK) [[unlikely]]
+	{
+		// The exception vector is in kseg0/kseg1.
+		recRaiseFetchFault(vpc, result, false);
+		return DispatcherReg;
+	}
+
+	return reinterpret_cast<const void*>(HW_GETBLOCK(paddr)->GetFnptr());
+}
+
+// The block at the physical address of cpuRegs.pc was compiled for another virtual address, or for a
+// delay slot which isn't there anymore. Throw it away, the dispatcher takes it from there.
+static void recBlockAliasMismatch()
+{
+	const u32 vpc = cpuRegs.pc;
+	u32 paddr;
+	if (recIsTlbPC(vpc))
+	{
+		if (vtlb_TranslateCodeAddress(vpc, &paddr) != VTLB_CODE_OK)
+			return;
+	}
+	else
+	{
+		paddr = HWADDR(vpc);
+	}
+
+	recClear(0x80000000u | paddr, 1);
+}
+
+// Checks that the delay slot of a branch in the last word of a TLB-mapped page is still what it was
+// when the branch was recompiled.
+static u32 recCheckDelaySlot(u32 vaddr, u32 expected_code)
+{
+	u32 paddr;
+	if (vtlb_TranslateCodeAddress(vaddr, &paddr) != VTLB_CODE_OK)
+		return 0;
+
+	return (*static_cast<const u32*>(PSM(paddr)) == expected_code);
+}
+
+static bool recIsBranchWithDelaySlot(u32 code)
+{
+	const u32 rs = (code >> 21) & 0x1f;
+	const u32 rt = (code >> 16) & 0x1f;
+	switch (code >> 26)
+	{
+		case 0: // special: JR, JALR
+			return ((code & 0x3f) == 8 || (code & 0x3f) == 9);
+		case 1: // regimm
+			return (rt < 4 || (rt >= 16 && rt < 20));
+		case 2: case 3: // J, JAL
+		case 4: case 5: case 6: case 7: // BEQ, BNE, BLEZ, BGTZ
+		case 20: case 21: case 22: case 23: // likely variants
+			return true;
+		case 16: case 17: case 18: // BC0x, BC1x, BC2x
+			return (rs == 8);
+		default:
+			return false;
+	}
+}
+
+// Links a jump to the block for newpc. If that isn't safe, the jump goes to the dispatcher instead.
+static void recLinkBlock(u32 newpc, s32* jumpptr)
+{
+	if (recIsTlbPC(newpc) && (newpc >> 12) != (s_recStartPC >> 12))
+	{
+		*jumpptr = static_cast<s32>(reinterpret_cast<sptr>(DispatcherReg) - reinterpret_cast<sptr>(jumpptr + 1));
+		return;
+	}
+
+	recBlocks.Link(HWADDR(newpc), jumpptr);
+}
+
+// Points the lookup tables for the TLB-mapped segments to DispatcherTlb.
+static void recSetTlbLUT()
+{
+	BASEBLOCK* tlbpage = recLutTlb.data();
+	for (int i = 0; i < _64kb / 4; i++)
+		tlbpage[i].SetFnptr((uptr)DispatcherTlb);
+
+	for (u32 page = 0; page < 0x10000; page++)
+	{
+		if (!vtlb_IsTlbMappedSegment(page << 16))
+			continue;
+
+		recLUT_SetPage(recLUT, nullptr, tlbpage, 0, page, 0);
+		hwLUT[page] = 0;
+	}
+}
+
 static __ri void ClearRecLUT(BASEBLOCK* base, int memsize)
 {
 	for (int i = 0; i < memsize / 4; i++)
@@ -584,6 +796,7 @@ static void recReserveRAM()
 
 	// Allocate one LUT page of memory for unmapped pages to reference
 	recLutUnmapped.resize(_64kb / 4);
+	recLutTlb.resize(_64kb / 4);
 
 	BASEBLOCK* basepos = recLutReserve_RAM.data();
 	recRAM = basepos;
@@ -661,6 +874,12 @@ static void recResetRaw()
 		recReserveRAM();
 		extraRam = !extraRam;
 	}
+	else if (s_rec_tlb_mode && !vtlb_fullTlbMode)
+	{
+		// back to the stock lookup tables
+		recReserveRAM();
+	}
+	s_rec_tlb_mode = vtlb_fullTlbMode;
 
 	EE::Profiler.Reset();
 
@@ -676,6 +895,9 @@ static void recResetRaw()
 
 	for (int i = 0; i < _64kb / 4; i++)
 		recLutUnmapped.data()[i].SetFnptr((uptr)UnmappedRecLUTPage);
+
+	if (s_rec_tlb_mode)
+		recSetTlbLUT();
 
 	recRAMCopy.fill(0);
 
@@ -767,7 +989,7 @@ static void recExecute()
 	// Reset before we try to execute any code, if there's one pending.
 	// We need to do this here, because if we reset while we're executing, it sets the "needs reset"
 	// flag, which triggers a JIT exit (the fastjmp_set below), and eventually loops back here.
-	if (eeRecNeedsReset)
+	if (eeRecNeedsReset || s_rec_tlb_mode != vtlb_fullTlbMode)
 	{
 		eeRecNeedsReset = false;
 		recResetRaw();
@@ -820,9 +1042,23 @@ void R5900::Dynarec::OpcodeImpl::recBREAK()
 // Size is in dwords (4 bytes)
 void recClear(u32 addr, u32 size)
 {
-	if ((addr) >= maxrecmem || !(recLUT[(addr) >> 16] + (addr & ~0xFFFFUL)))
-		return;
-	addr = HWADDR(addr);
+	if (s_rec_tlb_mode)
+	{
+		// Nobody clears by virtual address in the TLB-mapped segments, since blocks aren't tied to one.
+		// What we get is either kseg0/kseg1, or a physical address.
+		if (addr >= 0xC0000000u || (addr >= 0x20000000u && addr < 0x80000000u))
+			return;
+
+		addr &= 0x1fffffffu;
+		if (addr >= maxrecmem)
+			return;
+	}
+	else
+	{
+		if ((addr) >= maxrecmem || !(recLUT[(addr) >> 16] + (addr & ~0xFFFFUL)))
+			return;
+		addr = HWADDR(addr);
+	}
 
 	int blockidx = recBlocks.LastIndex(addr + size * 4 - 4);
 
@@ -842,7 +1078,7 @@ void recClear(u32 addr, u32 size)
 	{
 		u32 blockstart = pexblock->startpc;
 		u32 blockend = pexblock->startpc + pexblock->size * 4;
-		BASEBLOCK* pblock = PC_GETBLOCK(blockstart);
+		BASEBLOCK* pblock = HW_GETBLOCK(blockstart);
 
 		if (pblock == s_pCurBlock)
 		{
@@ -880,7 +1116,7 @@ void recClear(u32 addr, u32 size)
 
 	for (int i = 0; (pexblock = recBlocks[i]); i++)
 	{
-		if (s_pCurBlock == PC_GETBLOCK(pexblock->startpc))
+		if (s_pCurBlock == HW_GETBLOCK(pexblock->startpc))
 			continue;
 		u32 blockend = pexblock->startpc + pexblock->size * 4;
 		if ((pexblock->startpc >= addr && pexblock->startpc < addr + size * 4) || (pexblock->startpc < addr && blockend > addr)) [[unlikely]]
@@ -891,7 +1127,7 @@ void recClear(u32 addr, u32 size)
 	}
 
 	if (upperextent > lowerextent)
-		ClearRecLUT(PC_GETBLOCK(lowerextent), upperextent - lowerextent);
+		ClearRecLUT(HW_GETBLOCK(lowerextent), upperextent - lowerextent);
 }
 
 
@@ -908,14 +1144,16 @@ void SetBranchReg()
 
 	// Test for jump to unaligned, only needed for register branches
 	//  since unaligned targets can't be encoded with imm
-	xTEST(eax, 3);
+	// Whoever handles it needs the guest state to be where it belongs, so flush first.
+	iFlushCall(FLUSH_EVERYTHING);
+	xTEST(ptr32[&cpuRegs.pc], 3);
 	xForwardJNZ32 unaligned;
 
-	iFlushCall(FLUSH_EVERYTHING);
 	iBranchTest();
 
 	unaligned.SetTarget();
-	xFastCall((const void*)recError, 1);
+	xFastCall((const void*)recUnalignedJump);
+	xJMP(DispatcherReg);
 }
 
 void SetBranchImm(u32 imm)
@@ -928,6 +1166,22 @@ void SetBranchImm(u32 imm)
 	iFlushCall(FLUSH_EVERYTHING);
 	xMOV(ptr32[&cpuRegs.pc], imm);
 	iBranchTest(imm);
+}
+
+void recEmitTlbExceptionExit(u32 guest_pc, bool is_delay_slot, u32 block_cycles)
+{
+	// The exception code works with the interpreter's convention, where pc points to the instruction
+	// after the one which is executing. The recompiler's pc is already there for normal instructions,
+	// but it stays on the instruction itself while a delay slot is being recompiled.
+	xMOV(ptr32[&cpuRegs.pc], is_delay_slot ? (guest_pc + 4) : guest_pc);
+	xADD(ptr64[&cpuRegs.cycle], block_cycles);
+	xFastCall((const void*)vtlb_RaiseRecTlbFault, static_cast<u32>(is_delay_slot));
+
+	// cpuRegs.pc is now the exception vector, same deal as an indirect branch.
+	xMOV(rax, ptr64[&cpuRegs.cycle]);
+	xSUB(rax, ptr64[&cpuRegs.nextEventCycle]);
+	xJS(DispatcherReg);
+	xJMP((void*)DispatcherEvent);
 }
 
 u8* recBeginThunk()
@@ -962,7 +1216,7 @@ bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore)
 	if (g_recompilingDelaySlot)
 		return false;
 
-	const u32 opcode_encoded = *(u32*)PSM(pc);
+	const u32 opcode_encoded = *(u32*)recPSM(pc);
 	if (opcode_encoded == 0)
 	{
 		recompileNextInstruction(true, true);
@@ -1332,7 +1586,7 @@ static u32 scaleblockcycles_calculation()
 	return (scale_cycles < 1) ? 1 : scale_cycles;
 }
 
-static u32 scaleblockcycles()
+u32 scaleblockcycles()
 {
 	const u32 scaled = scaleblockcycles_calculation();
 
@@ -1419,7 +1673,7 @@ static void iBranchTest(u32 newpc)
 		if (newpc == 0xffffffff)
 			xJS(DispatcherReg);
 		else
-			recBlocks.Link(HWADDR(newpc), xJcc32(Jcc_Signed));
+			recLinkBlock(newpc, xJcc32(Jcc_Signed));
 
 		xJMP((void*)DispatcherEvent);
 	}
@@ -1720,7 +1974,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 		_clearNeededXMMregs();
 	}
 
-	s_pCode = (int*)PSM(pc);
+	s_pCode = (int*)recPSM(pc);
 	pxAssert(s_pCode);
 
 #if 0
@@ -2198,7 +2452,7 @@ static bool recSkipTimeoutLoop(s32 reg, bool is_timeout_loop)
 	xMOV(ptr32[&cpuRegs.GPR.r[reg].UL[0]], edx); // write back new value of v0
 	xJNZ((void*)DispatcherEvent); // jump to dispatcher if new v0 is not zero (i.e. an event)
 	xMOV(ptr32[&cpuRegs.pc], s_nEndBlock); // otherwise end of loop
-	recBlocks.Link(HWADDR(s_nEndBlock), xJcc32());
+	recLinkBlock(s_nEndBlock, xJcc32());
 
 	g_branch = 1;
 	pc = s_nEndBlock;
@@ -2226,11 +2480,45 @@ static void recRecompile(const u32 startpc)
 		recResetRaw();
 	}
 
+	// See "Code in TLB-mapped pages".
+	const bool tlb_pc = recIsTlbPC(startpc);
+	bool tlb_cross_page = false;
+	u32 tlb_slot_code = 0;
+	if (tlb_pc)
+	{
+		u32 paddr;
+		int result = vtlb_TranslateCodeAddress(startpc, &paddr);
+		if (result != VTLB_CODE_OK)
+		{
+			recRaiseFetchFault(startpc, result, false);
+			return;
+		}
+
+		if ((startpc & 0xfff) == 0xffc && recIsBranchWithDelaySlot(*static_cast<const u32*>(PSM(paddr))))
+		{
+			// The delay slot is in another page, which has nothing to do with this one. If it can't be
+			// fetched the exception has to be raised now, we can't have a block which does that:
+			// the handler comes back to the branch once the slot is there.
+			result = vtlb_TranslateCodeAddress(startpc + 4, &paddr);
+			if (result != VTLB_CODE_OK)
+			{
+				recRaiseFetchFault(startpc + 4, result, true);
+				return;
+			}
+
+			tlb_cross_page = true;
+			tlb_slot_code = *static_cast<const u32*>(PSM(paddr));
+		}
+	}
+
+	s_recStartPC = startpc;
+	const u32 hwstartpc = HWADDR(startpc);
+
 	xSetTextPtr(R5900_TEXTPTR);
 	xSetPtr(recPtr);
 	recPtr = xGetAlignedCallTarget();
 
-	s_pCurBlock = PC_GETBLOCK(startpc);
+	s_pCurBlock = tlb_pc ? HW_GETBLOCK(hwstartpc) : PC_GETBLOCK(startpc);
 
 	pxAssert(s_pCurBlock->GetFnptr() == (uptr)JITCompile);
 
@@ -2240,6 +2528,24 @@ static void recRecompile(const u32 startpc)
 	s_pCurBlockEx = recBlocks.New(HWADDR(startpc), (uptr)recPtr);
 
 	pxAssert(s_pCurBlockEx);
+
+	if (s_rec_tlb_mode)
+	{
+		// Whoever shares our physical address has to stay out.
+		if (tlb_pc)
+		{
+			xCMP(ptr32[&cpuRegs.pc], startpc);
+			xJNE(DispatchBlockAlias);
+		}
+		else
+		{
+			// kseg0 and kseg1 have always shared their blocks, keep it that way.
+			xMOV(eax, ptr32[&cpuRegs.pc]);
+			xADD(eax, 0x80000000u);
+			xCMP(eax, 0x40000000u);
+			xJAE(DispatchBlockAlias);
+		}
+	}
 
 	if (HWADDR(startpc) == EELOAD_START)
 	{
@@ -2327,7 +2633,7 @@ static void recRecompile(const u32 startpc)
 	// of decrementing, so we'll limit the test to that to be safe.
 	//
 	s32 timeout_reg = -1;
-	bool is_timeout_loop = true;
+	bool is_timeout_loop = !tlb_pc;
 
 	// compile breakpoints as individual blocks
 	const int n1 = isBreakpointNeeded(i);
@@ -2341,7 +2647,16 @@ static void recRecompile(const u32 startpc)
 
 	while (1)
 	{
-		BASEBLOCK* pblock = PC_GETBLOCK(i);
+		// Blocks stay within one page, so in TLB-mapped code the lookup entries follow the first one.
+		BASEBLOCK* pblock = tlb_pc ? (s_pCurBlock + ((i - startpc) >> 2)) : PC_GETBLOCK(i);
+
+		// Blocks of TLB-mapped code end with their page, the next one may not even be there.
+		if (tlb_pc && i != startpc && (i & 0xffc) == 0x0)
+		{
+			willbranch3 = 1;
+			s_nEndBlock = i;
+			break;
+		}
 
 		// stop before breakpoints
 		if (isBreakpointNeeded(i) != 0 || isMemcheckNeeded(i) != 0)
@@ -2369,8 +2684,15 @@ static void recRecompile(const u32 startpc)
 			}
 		}
 
-		//HUH ? PSM ? whut ? THIS IS VIRTUAL ACCESS GOD DAMMIT
-		cpuRegs.code = *(int*)PSM(i);
+		cpuRegs.code = *(int*)recPSM(i);
+
+		if (tlb_pc && i != startpc && (i & 0xfff) == 0xffc && recIsBranchWithDelaySlot(cpuRegs.code))
+		{
+			// The delay slot is in the next page, leave this branch for a block of its own.
+			willbranch3 = 1;
+			s_nEndBlock = i;
+			break;
+		}
 
 		if (is_timeout_loop)
 		{
@@ -2496,7 +2818,7 @@ StartRecomp:
 		{
 			if (i == s_nEndBlock - 8)
 				continue;
-			cpuRegs.code = *(u32*)PSM(i);
+			cpuRegs.code = *(u32*)recPSM(i);
 			// nop
 			if (cpuRegs.code == 0)
 				continue;
@@ -2585,7 +2907,7 @@ StartRecomp:
 
 		for (i = s_nEndBlock; i > startpc; i -= 4)
 		{
-			cpuRegs.code = *(int*)PSM(i - 4);
+			cpuRegs.code = *(int*)recPSM(i - 4);
 			pcur[-1] = pcur[0];
 			recBackpropBSC(cpuRegs.code, pcur - 1, pcur);
 			pcur--;
@@ -2625,7 +2947,16 @@ StartRecomp:
 #endif
 
 	// Detect and handle self-modified code
-	memory_protect_recompiled_code(startpc, (s_nEndBlock - startpc) >> 2);
+	memory_protect_recompiled_code(startpc, tlb_cross_page ? 1 : ((s_nEndBlock - startpc) >> 2));
+
+	if (tlb_cross_page)
+	{
+		// The delay slot isn't covered by the protection of our page, and its page can go away.
+		xFastCall((const void*)recCheckDelaySlot, startpc + 4, tlb_slot_code);
+		xTEST(eax, eax);
+		xJZ(DispatchBlockAlias);
+	}
+
 	if (EmuConfig.Cpu.EnableEEInstructionCacheTiming)
 	{
 		iFlushCall(FLUSH_EVERYTHING);
@@ -2688,40 +3019,50 @@ StartRecomp:
 	}
 
 	pxAssert((pc - startpc) >> 2 <= 0xffff);
-	s_pCurBlockEx->size = (pc - startpc) >> 2;
+	// A delay slot in another TLB-mapped page isn't part of the block as far as tracking goes, the
+	// block checks it by itself.
+	s_pCurBlockEx->size = tlb_cross_page ? 1 : ((pc - startpc) >> 2);
 
-	if (HWADDR(pc) <= Ps2MemSize::ExposedRam)
+	const u32 hwendpc = hwstartpc + s_pCurBlockEx->size * 4;
+	if (hwendpc <= Ps2MemSize::ExposedRam)
 	{
 		BASEBLOCKEX* oldBlock;
 		int i;
 
-		i = recBlocks.LastIndex(HWADDR(pc) - 4);
+		i = recBlocks.LastIndex(hwendpc - 4);
 		while ((oldBlock = recBlocks[i--]))
 		{
 			if (oldBlock == s_pCurBlockEx)
 				continue;
-			if (oldBlock->startpc >= HWADDR(pc))
+			if (oldBlock->startpc >= hwendpc)
 				continue;
-			if ((oldBlock->startpc + oldBlock->size * 4) <= HWADDR(startpc))
+			if ((oldBlock->startpc + oldBlock->size * 4) <= hwstartpc)
 				break;
 
 			if (memcmp(&recRAMCopy[oldBlock->startpc], PSM(oldBlock->startpc),
 					oldBlock->size * 4))
 			{
-				recClear(startpc, (pc - startpc) / 4);
-				s_pCurBlockEx = recBlocks.Get(HWADDR(startpc));
-				pxAssert(s_pCurBlockEx->startpc == HWADDR(startpc));
+				recClear(tlb_pc ? (0x80000000u | hwstartpc) : startpc, s_pCurBlockEx->size);
+				s_pCurBlockEx = recBlocks.Get(hwstartpc);
+				pxAssert(s_pCurBlockEx->startpc == hwstartpc);
 				break;
 			}
 		}
 
-		memcpy(&recRAMCopy[HWADDR(startpc)], PSM(startpc), pc - startpc);
+		memcpy(&recRAMCopy[hwstartpc], PSM(hwstartpc), s_pCurBlockEx->size * 4);
 	}
 
 	s_pCurBlock->SetFnptr((uptr)recPtr);
 
-	if (!(pc & 0x10000000))
+	if (tlb_pc)
+	{
+		if (!(hwendpc & 0x10000000))
+			maxrecmem = std::max(hwendpc, maxrecmem);
+	}
+	else if (!(pc & 0x10000000))
+	{
 		maxrecmem = std::max((pc & ~0xa0000000), maxrecmem);
+	}
 
 	if (g_branch == 2)
 	{
@@ -2757,7 +3098,7 @@ StartRecomp:
 			{
 				xMOV(ptr32[&cpuRegs.pc], pc);
 				xADD(ptr64[&cpuRegs.cycle], scaleblockcycles());
-				recBlocks.Link(HWADDR(pc), xJcc32());
+				recLinkBlock(pc, xJcc32());
 			}
 		}
 	}

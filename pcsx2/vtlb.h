@@ -71,15 +71,93 @@ extern void vtlb_DynV2P();
 extern void vtlb_VMap(u32 vaddr,u32 paddr,u32 sz);
 extern void vtlb_VMapBuffer(u32 vaddr,void* buffer,u32 sz);
 extern void vtlb_VMapUnmap(u32 vaddr,u32 sz);
+
+// Marks pages which are covered by a TLB entry with V=0. Accessing these raises a TLB Invalid
+// exception (common vector) instead of a TLB Refill. Only pages which are currently unmapped
+// are affected, so an invalid entry can never hide a real mapping.
+extern void vtlb_VMapInvalid(u32 vaddr, u32 sz);
+// Reverts pages marked by vtlb_VMapInvalid() to unmapped. Pages mapped to anything else are left alone.
+extern void vtlb_VMapUnmapInvalid(u32 vaddr, u32 sz);
+// Returns true if accessing vaddr can raise a TLB exception (page is unmapped, marked invalid, or read-only).
+extern bool vtlb_IsTlbFaultAddress(u32 vaddr);
+
+// Same as vtlb_VMap(), optionally mapping the pages read-only: stores raise a TLB Modified exception.
+extern void vtlb_VMapProtected(u32 vaddr, u32 paddr, u32 sz, bool readonly);
+
+// --------------------------------------------------------------------------------------
+//  Full TLB mode
+// --------------------------------------------------------------------------------------
+// Games run on top of the BIOS kernel, which sets up a handful of global TLB entries and never looks
+// at them again. For those we keep kuseg mapped straight to physical memory, and treat the TLB as a
+// list of extra mappings. A guest which does its own memory management (address spaces per process,
+// demand paging, copy on write) needs the real thing: nothing is mapped in kuseg/kseg2/kseg3 except
+// what the TLB entries matching the current ASID say, and the recompiler can't assume that a virtual
+// address in those segments keeps pointing to the same memory. COP0 switches to this mode the first
+// time the guest does something only such a guest would do, see cpuEnterFullTlbMode().
+extern bool vtlb_fullTlbMode;
+extern void vtlb_EnterFullTlbMode();
+extern void vtlb_LeaveFullTlbMode();
+
+// True for addresses in the segments which are translated by the TLB (everything but kseg0/kseg1).
+static constexpr bool vtlb_IsTlbMappedSegment(u32 vaddr)
+{
+	return (vaddr < 0x80000000u || vaddr >= 0xC0000000u);
+}
+
+// True if the mapping of vaddr can change behind the recompiler's back, so it must not be baked into code.
+extern bool vtlb_IsTlbManagedAddress(u32 vaddr);
+
+// Translates the address of an instruction to the physical address of the RAM/ROM it lives in.
+enum : int
+{
+	VTLB_CODE_OK = 0,
+	VTLB_CODE_REFILL, // no TLB entry matches
+	VTLB_CODE_INVALID, // matching TLB entry has V=0
+	VTLB_CODE_NOT_MEMORY, // mapped to something which can't hold code
+};
+extern int vtlb_TranslateCodeAddress(u32 vaddr, u32* paddr);
+
 extern bool vtlb_ResolveFastmemMapping(uptr* addr);
 extern bool vtlb_GetGuestAddress(uptr host_addr, u32* guest_addr);
 extern void vtlb_UpdateFastmemProtection(u32 paddr, u32 size, PageProtectionMode prot);
 extern bool vtlb_BackpatchLoadStore(uptr code_address, uptr fault_address);
 
+// Describes what a recompiled loadstore needs in order to raise a precise TLB exception: where it is in
+// the guest program, and an opaque (recompiler-defined) description of the guest state which is still
+// cached in host registers at that point. See "TLB exceptions in recompiled code" in recVTLB.cpp.
+struct vtlb_LoadStoreExceptionInfo
+{
+	const u8* state; // recompiler-defined register state, not interpreted by vtlb
+	u32 state_size;
+	u32 block_cycles; // cycles executed by the block up to and including the loadstore
+	bool is_delay_slot;
+};
+
 extern void vtlb_ClearLoadStoreInfo();
-extern void vtlb_AddLoadStoreInfo(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr);
-extern void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, u32 guest_addr, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr);
+extern void vtlb_AddLoadStoreInfo(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr, const vtlb_LoadStoreExceptionInfo& exception_info);
+extern void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, u32 guest_addr, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr, const vtlb_LoadStoreExceptionInfo& exception_info);
 extern bool vtlb_IsFaultingPC(u32 guest_pc);
+
+// --------------------------------------------------------------------------------------
+//  TLB exceptions raised from recompiled code
+// --------------------------------------------------------------------------------------
+// The vtlb handlers for unmapped/invalid pages are plain C++ functions, they can't unwind a
+// recompiled block. Instead, a recompiled loadstore which is able to raise an exception sets
+// vtlb_recFaultState to ARMED before calling into a handler. If the handler hits a TLB fault
+// it records it and moves the state to PENDING. Once the handler returns, the recompiled code
+// checks for PENDING, writes back the guest state, and calls vtlb_RaiseRecTlbFault().
+// Loadstores which don't arm (and all other C++ callers) keep the old log-and-ignore behaviour.
+enum : u8
+{
+	VTLB_RECFAULT_IDLE = 0,
+	VTLB_RECFAULT_ARMED = 1,
+	VTLB_RECFAULT_PENDING = 2,
+};
+extern u8 vtlb_recFaultState;
+
+// Raises the recorded TLB exception. Requires the guest state to be fully written back, and cpuRegs.pc
+// to point to the instruction after the faulting one (the same convention the interpreter uses).
+extern void vtlb_RaiseRecTlbFault(u32 bd);
 
 //Memory functions
 

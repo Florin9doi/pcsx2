@@ -79,7 +79,13 @@ void SetBranchImm(u32 imm);
 void iFlushCall(int flushtype);
 void recBranchCall(void (*func)());
 void recCall(void (*func)());
+u32 scaleblockcycles();
 u32 scaleblockcycles_clear();
+
+// Emits the tail of a TLB exception exit, for a loadstore which found a fault pending after calling into
+// vtlb. The guest registers must already be written back. Takes the exception, then leaves the block.
+// guest_pc is the recompiler's pc for the loadstore, block_cycles what the block has executed so far.
+void recEmitTlbExceptionExit(u32 guest_pc, bool is_delay_slot, u32 block_cycles);
 
 namespace R5900
 {

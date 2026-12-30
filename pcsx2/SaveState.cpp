@@ -80,6 +80,7 @@ static void PostLoadPrep()
 			MapTLB(tlb[i], i);
 		}
 	}
+	cpuTlbStateLoaded();
 
 	if (EmuConfig.Gamefixes.GoemonTlbHack) GoemonPreloadTlb();
 	CBreakPoints::SetSkipFirst(BREAKPOINT_EE, 0);

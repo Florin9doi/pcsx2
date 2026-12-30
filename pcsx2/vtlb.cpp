@@ -54,6 +54,8 @@ static vtlbHandler vtlbHandlerCount = 0;
 static vtlbHandler DefaultPhyHandler;
 static vtlbHandler UnmappedVirtHandler;
 static vtlbHandler UnmappedPhyHandler;
+static vtlbHandler InvalidVirtHandler;
+static vtlbHandler ReadOnlyVirtHandler;
 
 struct FastmemVirtualMapping
 {
@@ -66,6 +68,9 @@ struct LoadstoreBackpatchInfo
 	u32 guest_pc;
 	u32 gpr_bitmask;
 	u32 fpr_bitmask;
+	u32 block_cycles;
+	u32 state_offset; // into s_fastmem_backpatch_state
+	u16 state_size;
 	u8 code_size;
 	u8 address_register;
 	u8 data_register;
@@ -73,6 +78,7 @@ struct LoadstoreBackpatchInfo
 	bool is_signed;
 	bool is_load;
 	bool is_fpr;
+	bool is_delay_slot;
 };
 
 static constexpr size_t FASTMEM_AREA_SIZE = 0x100000000ULL;
@@ -84,6 +90,46 @@ static std::vector<u32> s_fastmem_virtual_mapping; // maps vaddr -> mainmem offs
 static std::unordered_multimap<u32, u32> s_fastmem_physical_mapping; // maps mainmem offset -> vaddr
 static std::unordered_map<uptr, LoadstoreBackpatchInfo> s_fastmem_backpatch_info;
 static std::unordered_set<u32> s_fastmem_faulting_pcs;
+
+// Register state blobs for the loadstores in s_fastmem_backpatch_info. These are only needed when
+// a loadstore hits a TLB fault, so they are kept out of line, and consecutive duplicates are shared.
+static std::vector<u8> s_fastmem_backpatch_state;
+static u32 s_fastmem_backpatch_last_state_offset = 0;
+static u32 s_fastmem_backpatch_last_state_size = 0;
+
+// TLB fault recorded on behalf of recompiled code, see vtlb.h.
+u8 vtlb_recFaultState = VTLB_RECFAULT_IDLE;
+static u32 s_rec_fault_addr = 0;
+static bool s_rec_fault_is_store = false;
+static u32 s_rec_fault_kind = 0;
+
+// What went wrong with a TLB lookup.
+enum : u32
+{
+	TLBFAULT_REFILL = 0, // no entry matches the address
+	TLBFAULT_INVALID = 1, // an entry matches, but it has V=0
+	TLBFAULT_MODIFIED = 2, // store to a page whose entry has D=0
+};
+
+static const char* vtlb_TlbFaultName(u32 kind)
+{
+	static constexpr const char* names[] = {"Miss", "Invalid", "Modified"};
+	return names[kind];
+}
+
+// Virtual pages which are mapped read-only (D=0), indexed by virtual page number.
+static std::vector<u8> s_readonly_pages;
+
+static __fi bool vtlb_IsReadOnlyPage(u32 vaddr)
+{
+	return (!s_readonly_pages.empty() && s_readonly_pages[vaddr >> VTLB_PAGE_BITS] != 0);
+}
+
+static void vtlb_SetReadOnlyPage(u32 vaddr, bool readonly)
+{
+	if (!s_readonly_pages.empty())
+		s_readonly_pages[vaddr >> VTLB_PAGE_BITS] = readonly;
+}
 
 vtlb_private::VTLBPhysical vtlb_private::VTLBPhysical::fromPointer(sptr ptr)
 {
@@ -515,26 +561,55 @@ void GoemonUnloadTlb(u32 key)
 	}
 }
 
-// Generates a tlbMiss Exception
-static __ri void vtlb_Miss(u32 addr, u32 mode)
+static void vtlb_RaiseTlbException(u32 addr, bool is_store, u32 kind, u32 bd)
 {
-	if (EmuConfig.Gamefixes.GoemonTlbHack)
-		GoemonTlbMissDebug();
+	if (kind == TLBFAULT_MODIFIED)
+	{
+		cpuTlbModified(addr, bd);
+	}
+	else if (kind == TLBFAULT_INVALID)
+	{
+		if (is_store)
+			cpuTlbInvalidW(addr, bd);
+		else
+			cpuTlbInvalidR(addr, bd);
+	}
+	else
+	{
+		if (is_store)
+			cpuTlbMissW(addr, bd);
+		else
+			cpuTlbMissR(addr, bd);
+	}
+}
 
-	// Hack to handle expected tlb miss by some games.
+// Generates a TLB Refill exception (no TLB entry matches the address), or a TLB Invalid
+// exception (an entry matches, but it has V=0).
+static __ri void vtlb_TlbFault(u32 addr, u32 mode, u32 kind)
+{
 	if (Cpu == &intCpu)
 	{
-		if (mode)
-			cpuTlbMissW(addr, cpuRegs.branch);
-		else
-			cpuTlbMissR(addr, cpuRegs.branch);
+		vtlb_RaiseTlbException(addr, mode != 0, kind, cpuRegs.branch);
 
 		// Exception handled. Current instruction need to be stopped
 		Cpu->CancelInstruction();
 		return;
 	}
 
-	const std::string message(fmt::format("TLB Miss, pc=0x{:x} addr=0x{:x} [{}]", cpuRegs.pc, addr, mode ? "store" : "load"));
+	if (vtlb_recFaultState == VTLB_RECFAULT_ARMED)
+	{
+		// We were called by a recompiled loadstore which checks for a fault when we return.
+		// It still has guest state in host registers, so we can't raise the exception from here.
+		s_rec_fault_addr = addr;
+		s_rec_fault_is_store = (mode != 0);
+		s_rec_fault_kind = kind;
+		vtlb_recFaultState = VTLB_RECFAULT_PENDING;
+		return;
+	}
+
+	// Anything else can't unwind to the faulting instruction, all we can do is complain about it.
+	const std::string message(fmt::format("TLB {}, pc=0x{:x} addr=0x{:x} [{}]", vtlb_TlbFaultName(kind),
+		cpuRegs.pc, addr, mode ? "store" : "load"));
 	if (EmuConfig.Cpu.Recompiler.PauseOnTLBMiss)
 	{
 		// Pause, let the user try to figure out what went wrong in the debugger.
@@ -547,6 +622,43 @@ static __ri void vtlb_Miss(u32 addr, u32 mode)
 	static int spamStop = 0;
 	if (spamStop++ < 50 || IsDevBuild)
 		Console.Error(message);
+}
+
+void vtlb_RaiseRecTlbFault(u32 bd)
+{
+	// The recompiled code already moved vtlb_recFaultState back to idle.
+	vtlb_RaiseTlbException(s_rec_fault_addr, s_rec_fault_is_store, s_rec_fault_kind, bd);
+
+	if (EmuConfig.Cpu.Recompiler.PauseOnTLBMiss)
+	{
+		// The exception has been taken, so the debugger shows the handler about to run, with
+		// EPC/BadVAddr pointing at the culprit.
+		Host::ReportErrorAsync("R5900 Exception", fmt::format("TLB {}, pc=0x{:x} addr=0x{:x} [{}]",
+			vtlb_TlbFaultName(s_rec_fault_kind), cpuRegs.CP0.n.EPC, s_rec_fault_addr,
+			s_rec_fault_is_store ? "store" : "load"));
+		VMManager::SetPaused(true);
+		Cpu->ExitExecution();
+	}
+}
+
+static __ri void vtlb_Miss(u32 addr, u32 mode)
+{
+	if (EmuConfig.Gamefixes.GoemonTlbHack)
+		GoemonTlbMissDebug();
+
+	vtlb_TlbFault(addr, mode, TLBFAULT_REFILL);
+}
+
+static __ri void vtlb_Invalid(u32 addr, u32 mode)
+{
+	vtlb_TlbFault(addr, mode, TLBFAULT_INVALID);
+}
+
+// Host pointer for a page which is mapped read-only, or null if it isn't backed by memory.
+static __fi const u8* vtlb_ReadOnlyPtr(u32 addr)
+{
+	const u32 paddr = vtlbdata.ppmap[addr >> VTLB_PAGE_BITS] | (addr & VTLB_PAGE_MASK);
+	return static_cast<const u8*>(vtlb_GetPhyPtr(paddr));
 }
 
 // BusError exception: more serious than a TLB miss.  If properly emulated the PS2 kernel
@@ -575,6 +687,33 @@ static RETURNS_R128 vtlbUnmappedVReadLg(u32 addr) { vtlb_Miss(addr, 0); return r
 template <typename OperandType>
 static void vtlbUnmappedVWriteSm(u32 addr, OperandType data) { vtlb_Miss(addr, 1); }
 static void TAKES_R128 vtlbUnmappedVWriteLg(u32 addr, r128 data) { vtlb_Miss(addr, 1); }
+
+template <typename OperandType>
+static OperandType vtlbInvalidVReadSm(u32 addr) { vtlb_Invalid(addr, 0); return 0; }
+static RETURNS_R128 vtlbInvalidVReadLg(u32 addr) { vtlb_Invalid(addr, 0); return r128_zero(); }
+
+template <typename OperandType>
+static void vtlbInvalidVWriteSm(u32 addr, OperandType data) { vtlb_Invalid(addr, 1); }
+static void TAKES_R128 vtlbInvalidVWriteLg(u32 addr, r128 data) { vtlb_Invalid(addr, 1); }
+
+// Read-only pages (D=0): loads go to the memory behind the page, stores raise TLB Modified.
+template <typename OperandType>
+static OperandType vtlbReadOnlyVReadSm(u32 addr)
+{
+	OperandType value = 0;
+	if (const u8* ptr = vtlb_ReadOnlyPtr(addr))
+		std::memcpy(&value, ptr, sizeof(value));
+	return value;
+}
+static RETURNS_R128 vtlbReadOnlyVReadLg(u32 addr)
+{
+	const u8* ptr = vtlb_ReadOnlyPtr(addr);
+	return ptr ? r128_load(ptr) : r128_zero();
+}
+
+template <typename OperandType>
+static void vtlbReadOnlyVWriteSm(u32 addr, OperandType data) { vtlb_TlbFault(addr, 1, TLBFAULT_MODIFIED); }
+static void TAKES_R128 vtlbReadOnlyVWriteLg(u32 addr, r128 data) { vtlb_TlbFault(addr, 1, TLBFAULT_MODIFIED); }
 
 template <typename OperandType>
 static OperandType vtlbUnmappedPReadSm(u32 addr) {
@@ -928,7 +1067,9 @@ static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageP
 
 	if (s_fastmem_virtual_mapping[page] == mainmem_offset)
 	{
-		// current mapping is fine
+		// current mapping is fine, but it may be changing between read-only and writable
+		if (vtlb_fullTlbMode && vtlb_IsHostAligned(vaddr))
+			HostSys::MemProtect(s_fastmem_area->OffsetPointer(vaddr), __pagesize, mode);
 		return;
 	}
 
@@ -936,13 +1077,14 @@ static void vtlb_CreateFastmemMapping(u32 vaddr, u32 mainmem_offset, const PageP
 	{
 		// current mapping needs to be removed
 		const bool was_coalesced = vtlb_IsHostCoalesced(page);
+		const u32 old_mainmem_offset = s_fastmem_virtual_mapping[page];
 
 		s_fastmem_virtual_mapping[page] = NO_FASTMEM_MAPPING;
 		if (was_coalesced && !s_fastmem_area->Unmap(s_fastmem_area->PagePointer(vtlb_HostPage(page)), __pagesize))
 			Console.Error("Failed to unmap vaddr %08X", vaddr);
 
 		// remove reverse mapping
-		auto range = s_fastmem_physical_mapping.equal_range(mainmem_offset);
+		auto range = s_fastmem_physical_mapping.equal_range(old_mainmem_offset);
 		for (auto it = range.first; it != range.second;)
 		{
 			auto this_it = it++;
@@ -1089,26 +1231,57 @@ void vtlb_UpdateFastmemProtection(u32 paddr, u32 size, PageProtectionMode prot)
 			FASTMEM_LOG("  valias %08X (size %u)", it->second, VTLB_PAGE_SIZE);
 
 			if (vtlb_IsHostAligned(it->second))
-				HostSys::MemProtect(s_fastmem_area->OffsetPointer(it->second), __pagesize, prot);
+			{
+				// Aliases which the guest mapped read-only stay that way.
+				PageProtectionMode alias_prot = prot;
+				if (vtlb_IsReadOnlyPage(it->second))
+					alias_prot.Write(false);
+				HostSys::MemProtect(s_fastmem_area->OffsetPointer(it->second), __pagesize, alias_prot);
+			}
 		}
 	}
 }
 
-void vtlb_ClearLoadStoreInfo()
+static void vtlb_ClearBackpatchInfo()
 {
 	s_fastmem_backpatch_info.clear();
-	s_fastmem_faulting_pcs.clear();
+	s_fastmem_backpatch_state.clear();
+	s_fastmem_backpatch_last_state_offset = 0;
+	s_fastmem_backpatch_last_state_size = 0;
 }
 
-void vtlb_AddLoadStoreInfo(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr)
+void vtlb_ClearLoadStoreInfo()
+{
+	vtlb_ClearBackpatchInfo();
+	s_fastmem_faulting_pcs.clear();
+	vtlb_recFaultState = VTLB_RECFAULT_IDLE;
+}
+
+void vtlb_AddLoadStoreInfo(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr, const vtlb_LoadStoreExceptionInfo& exception_info)
 {
 	pxAssert(code_size < std::numeric_limits<u8>::max());
+	pxAssert(exception_info.state_size <= std::numeric_limits<u16>::max());
 
 	auto iter = s_fastmem_backpatch_info.find(code_address);
 	if (iter != s_fastmem_backpatch_info.end())
 		s_fastmem_backpatch_info.erase(iter);
 
-	LoadstoreBackpatchInfo info{guest_pc, gpr_bitmask, fpr_bitmask, static_cast<u8>(code_size), address_register, data_register, size_in_bits, is_signed, is_load, is_fpr};
+	// The register state rarely changes between neighbouring loadstores, so share it when we can.
+	u32 state_offset = s_fastmem_backpatch_last_state_offset;
+	if (exception_info.state_size != s_fastmem_backpatch_last_state_size ||
+		(exception_info.state_size > 0 &&
+			std::memcmp(&s_fastmem_backpatch_state[state_offset], exception_info.state, exception_info.state_size) != 0))
+	{
+		state_offset = static_cast<u32>(s_fastmem_backpatch_state.size());
+		s_fastmem_backpatch_state.insert(s_fastmem_backpatch_state.end(), exception_info.state,
+			exception_info.state + exception_info.state_size);
+		s_fastmem_backpatch_last_state_offset = state_offset;
+		s_fastmem_backpatch_last_state_size = exception_info.state_size;
+	}
+
+	LoadstoreBackpatchInfo info{guest_pc, gpr_bitmask, fpr_bitmask, exception_info.block_cycles, state_offset,
+		static_cast<u16>(exception_info.state_size), static_cast<u8>(code_size), address_register, data_register,
+		size_in_bits, is_signed, is_load, is_fpr, exception_info.is_delay_slot};
 	s_fastmem_backpatch_info.emplace(code_address, info);
 }
 
@@ -1125,12 +1298,23 @@ bool vtlb_BackpatchLoadStore(uptr code_address, uptr fault_address)
 
 	const LoadstoreBackpatchInfo& info = iter->second;
 	const u32 guest_addr = static_cast<u32>(fault_address - fastmem_start);
+	const vtlb_LoadStoreExceptionInfo exception_info = {
+		(info.state_size > 0) ? &s_fastmem_backpatch_state[info.state_offset] : nullptr,
+		info.state_size, info.block_cycles, info.is_delay_slot};
 	vtlb_DynBackpatchLoadStore(code_address, info.code_size, info.guest_pc, guest_addr,
 		info.gpr_bitmask, info.fpr_bitmask, info.address_register, info.data_register,
-		info.size_in_bits, info.is_signed, info.is_load, info.is_fpr);
+		info.size_in_bits, info.is_signed, info.is_load, info.is_fpr, exception_info);
 
 	// queue block for recompilation later
-	Cpu->Clear(info.guest_pc, 1);
+	// Code in TLB-mapped pages is tracked by its physical address, see vtlb_TranslateCodeAddress().
+	u32 clear_pc = info.guest_pc;
+	if (vtlb_IsTlbManagedAddress(clear_pc))
+	{
+		u32 paddr;
+		clear_pc = (vtlb_TranslateCodeAddress(clear_pc, &paddr) == VTLB_CODE_OK) ? (0x80000000u | paddr) : 0xFFFFFFFFu;
+	}
+	if (clear_pc != 0xFFFFFFFFu)
+		Cpu->Clear(clear_pc, 1);
 
 	// and store the pc in the faulting list, so that we don't emit another fastmem loadstore
 	s_fastmem_faulting_pcs.insert(info.guest_pc);
@@ -1140,12 +1324,95 @@ bool vtlb_BackpatchLoadStore(uptr code_address, uptr fault_address)
 
 bool vtlb_IsFaultingPC(u32 guest_pc)
 {
+	// Code which runs from TLB-mapped pages mostly works on TLB-mapped data, and that has no fastmem
+	// mapping with full TLB emulation, see vtlb_VMapProtected().
+	if (vtlb_IsTlbManagedAddress(guest_pc))
+		return true;
+
 	return (s_fastmem_faulting_pcs.find(guest_pc) != s_fastmem_faulting_pcs.end());
+}
+
+bool vtlb_IsTlbFaultAddress(u32 vaddr)
+{
+	const VTLBVirtual vmv = vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS];
+	if (!vmv.isHandler(vaddr))
+		return false;
+
+	const vtlbHandler handler = vmv.assumeHandlerGetID();
+	return (handler == UnmappedVirtHandler || handler == InvalidVirtHandler || handler == ReadOnlyVirtHandler);
+}
+
+bool vtlb_fullTlbMode = false;
+
+bool vtlb_IsTlbManagedAddress(u32 vaddr)
+{
+	return (vtlb_fullTlbMode && vtlb_IsTlbMappedSegment(vaddr));
+}
+
+int vtlb_TranslateCodeAddress(u32 vaddr, u32* paddr)
+{
+	const VTLBVirtual vmv = vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS];
+	uptr ptr;
+	if (vmv.isHandler(vaddr))
+	{
+		const vtlbHandler handler = vmv.assumeHandlerGetID();
+		if (handler == UnmappedVirtHandler)
+			return VTLB_CODE_REFILL;
+		if (handler == InvalidVirtHandler)
+			return VTLB_CODE_INVALID;
+		if (handler != ReadOnlyVirtHandler)
+			return VTLB_CODE_NOT_MEMORY;
+
+		ptr = reinterpret_cast<uptr>(vtlb_ReadOnlyPtr(vaddr));
+	}
+	else
+	{
+		ptr = vmv.assumePtr(vaddr);
+	}
+
+	if (const uptr offset = ptr - reinterpret_cast<uptr>(eeMem->Main); offset < Ps2MemSize::ExposedRam)
+	{
+		*paddr = static_cast<u32>(offset);
+		return VTLB_CODE_OK;
+	}
+	if (const uptr offset = ptr - reinterpret_cast<uptr>(eeMem->ROM); offset < Ps2MemSize::Rom)
+	{
+		*paddr = 0x1fc00000u + static_cast<u32>(offset);
+		return VTLB_CODE_OK;
+	}
+
+	return VTLB_CODE_NOT_MEMORY;
+}
+
+void vtlb_EnterFullTlbMode()
+{
+	if (vtlb_fullTlbMode)
+		return;
+
+	vtlb_fullTlbMode = true;
+	vtlb_Alloc_Ppmap();
+	if (s_readonly_pages.empty())
+		s_readonly_pages.resize(VTLB_VMAP_ITEMS);
+
+	// Without this, kuseg is a window to physical memory wherever the guest didn't map anything else.
+	vtlb_VMapUnmap(0x00000000, 0x80000000);
+}
+
+void vtlb_LeaveFullTlbMode()
+{
+	vtlb_fullTlbMode = false;
+	if (!s_readonly_pages.empty())
+		std::fill(s_readonly_pages.begin(), s_readonly_pages.end(), static_cast<u8>(0));
 }
 
 //virtual mappings
 //TODO: Add invalid paddr checks
 void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
+{
+	vtlb_VMapProtected(vaddr, paddr, size, false);
+}
+
+void vtlb_VMapProtected(u32 vaddr, u32 paddr, u32 size, bool readonly)
 {
 	verify(0 == (vaddr & VTLB_PAGE_MASK));
 	verify(0 == (paddr & VTLB_PAGE_MASK));
@@ -1161,10 +1428,22 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 		{
 			u32 hoffset, hsize;
 			PageProtectionMode mode;
-			if (vtlb_GetMainMemoryOffset(current_paddr, &hoffset, &hsize, &mode))
-				vtlb_CreateFastmemMapping(current_vaddr, hoffset, mode);
-			else
+			// With full TLB emulation the guest replaces entries all the time, and changing a host
+			// mapping is far too slow for that. Those pages are left to the virtual map alone.
+			if (vtlb_IsTlbManagedAddress(current_vaddr))
+			{
 				vtlb_RemoveFastmemMapping(current_vaddr);
+			}
+			else if (vtlb_GetMainMemoryOffset(current_paddr, &hoffset, &hsize, &mode))
+			{
+				if (readonly)
+					mode.Write(false);
+				vtlb_CreateFastmemMapping(current_vaddr, hoffset, mode);
+			}
+			else
+			{
+				vtlb_RemoveFastmemMapping(current_vaddr);
+			}
 		}
 	}
 
@@ -1176,10 +1455,15 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 		else
 			vmv = VTLBVirtual(vtlbdata.pmap[paddr >> VTLB_PAGE_BITS], paddr, vaddr);
 
+		// Read-only pages go through a handler, which gets the virtual address so it can report it.
+		if (readonly)
+			vmv = VTLBVirtual(VTLBPhysical::fromHandler(ReadOnlyVirtHandler), vaddr, vaddr);
+
+		vtlb_SetReadOnlyPage(vaddr, readonly);
 		vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS] = vmv;
 		if (vtlbdata.ppmap)
 		{
-			if (!(vaddr & 0x80000000)) // those address are already physical don't change them
+			if (vtlb_IsTlbMappedSegment(vaddr)) // kseg0/kseg1 are already physical, don't change them
 				vtlbdata.ppmap[vaddr >> VTLB_PAGE_BITS] = paddr & ~VTLB_PAGE_MASK;
 		}
 
@@ -1229,9 +1513,41 @@ void vtlb_VMapUnmap(u32 vaddr, u32 size)
 
 	while (size > 0)
 	{
+		vtlb_SetReadOnlyPage(vaddr, false);
 		vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS] = VTLBVirtual(VTLBPhysical::fromHandler(UnmappedVirtHandler), vaddr, vaddr);
 		vaddr += VTLB_PAGE_SIZE;
 		size -= VTLB_PAGE_SIZE;
+	}
+}
+
+static bool vtlb_IsMappedToHandler(u32 vaddr, vtlbHandler handler)
+{
+	const VTLBVirtual vmv = vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS];
+	return (vmv.isHandler(vaddr) && vmv.assumeHandlerGetID() == handler);
+}
+
+void vtlb_VMapInvalid(u32 vaddr, u32 size)
+{
+	verify(0 == (vaddr & VTLB_PAGE_MASK));
+	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+
+	// Unmapped pages have no fastmem mapping, so there's nothing to remove there.
+	for (; size > 0; vaddr += VTLB_PAGE_SIZE, size -= VTLB_PAGE_SIZE)
+	{
+		if (vtlb_IsMappedToHandler(vaddr, UnmappedVirtHandler))
+			vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS] = VTLBVirtual(VTLBPhysical::fromHandler(InvalidVirtHandler), vaddr, vaddr);
+	}
+}
+
+void vtlb_VMapUnmapInvalid(u32 vaddr, u32 size)
+{
+	verify(0 == (vaddr & VTLB_PAGE_MASK));
+	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+
+	for (; size > 0; vaddr += VTLB_PAGE_SIZE, size -= VTLB_PAGE_SIZE)
+	{
+		if (vtlb_IsMappedToHandler(vaddr, InvalidVirtHandler))
+			vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS] = VTLBVirtual(VTLBPhysical::fromHandler(UnmappedVirtHandler), vaddr, vaddr);
 	}
 }
 
@@ -1256,6 +1572,9 @@ void vtlb_Init()
 	UnmappedVirtHandler = vtlb_RegisterHandler(VTLB_BuildUnmappedHandler(vtlbUnmappedV));
 	UnmappedPhyHandler = vtlb_RegisterHandler(VTLB_BuildUnmappedHandler(vtlbUnmappedP));
 	DefaultPhyHandler = vtlb_RegisterHandler(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+	InvalidVirtHandler = vtlb_RegisterHandler(VTLB_BuildUnmappedHandler(vtlbInvalidV));
+	ReadOnlyVirtHandler = vtlb_RegisterHandler(VTLB_BuildUnmappedHandler(vtlbReadOnlyV));
+	vtlb_LeaveFullTlbMode();
 
 	//done !
 
@@ -1284,7 +1603,7 @@ void vtlb_Reset()
 void vtlb_Shutdown()
 {
 	vtlb_RemoveFastmemMappings();
-	s_fastmem_backpatch_info.clear();
+	vtlb_ClearBackpatchInfo();
 	s_fastmem_faulting_pcs.clear();
 }
 
@@ -1293,7 +1612,7 @@ void vtlb_ResetFastmem()
 	DevCon.WriteLn("Resetting fastmem mappings...");
 
 	vtlb_RemoveFastmemMappings();
-	s_fastmem_backpatch_info.clear();
+	vtlb_ClearBackpatchInfo();
 	s_fastmem_faulting_pcs.clear();
 
 	if (!CHECK_FASTMEM || !CHECK_EEREC || !vtlbdata.vmap)
@@ -1505,9 +1824,12 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 		// this was inside the fastmem area. check if it's a code page
 		// fprintf(stderr, "Fault on fastmem %p vaddr %08X\n", info.addr, vaddr);
 
-		uptr ptr = (uptr)PSM(vaddr);
-		uptr offset = (ptr - (uptr)eeMem->Main);
-		if (ptr && m_PageProtectInfo[offset >> __pageshift].Mode == ProtMode_Write)
+		// Pages which go through a handler (unmapped, read-only, ...) are never about protected code,
+		// the loadstore has to take the slow path to find out what happens.
+		const VTLBVirtual vmv = vtlbdata.vmap[vaddr >> VTLB_PAGE_BITS];
+		const uptr ptr = vmv.isHandler(vaddr) ? 0 : vmv.assumePtr(vaddr);
+		const uptr offset = (ptr - (uptr)eeMem->Main);
+		if (ptr && offset < Ps2MemSize::ExposedRam && m_PageProtectInfo[offset >> __pageshift].Mode == ProtMode_Write)
 		{
 			// fprintf(stderr, "Not backpatching code write at %08X\n", vaddr);
 			mmap_ClearCpuBlock(offset);

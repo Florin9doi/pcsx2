@@ -226,11 +226,75 @@ __fi void COP0_UpdatePCCR()
 //
 
 
-void MapTLB(const tlbs& t, int i)
+// A half with V=0 still matches its virtual range: accessing it raises a TLB Invalid exception
+// through the common vector, where an address which matches no entry at all raises a TLB Refill.
+// Software which fills its TLB lazily relies on telling the two apart, so keep track of it.
+// This never touches pages which are mapped by something else, see vtlb_VMapInvalid().
+static void MapInvalidTLBHalf(const tlbs& t, bool odd, bool map)
 {
-	u32 mask, addr;
-	u32 saddr, eaddr;
+	const u32 saddr = (t.VPN2() >> 12) + (odd ? (t.Mask() + 1) : 0);
+	const u32 eaddr = saddr + t.Mask() + 1;
 
+	for (u32 addr = saddr; addr < eaddr; addr++)
+	{
+		if (map)
+			vtlb_VMapInvalid(addr << 12, 0x1000);
+		else
+			vtlb_VMapUnmapInvalid(addr << 12, 0x1000);
+	}
+}
+
+// Which entries currently have their pages in the virtual map. Only meaningful in full TLB mode,
+// where entries belonging to another address space are kept out of it.
+static bool s_tlb_mapped[std::size(tlb)];
+
+static bool TLBEntryIsVisible(const tlbs& t)
+{
+	return (!vtlb_fullTlbMode || t.isGlobal() || t.EntryHi.ASID == (cpuRegs.CP0.n.EntryHi & 0xff));
+}
+
+// Maps or unmaps the pages of one half (even/odd) of an entry.
+static void UpdateTLBHalf(const tlbs& t, bool odd, bool map)
+{
+	const EntryLo_t& lo = odd ? t.EntryLo1 : t.EntryLo0;
+	if (!lo.V)
+	{
+		MapInvalidTLBHalf(t, odd, map);
+		return;
+	}
+
+	const u32 mask = ((~t.Mask()) << 1) & 0xfffff;
+	const u32 saddr = (t.VPN2() >> 12) + (odd ? (t.Mask() + 1) : 0);
+	const u32 eaddr = saddr + t.Mask() + 1;
+	const u32 pfn = odd ? t.PFN1() : t.PFN0();
+
+	// The BIOS kernel and games don't care about the dirty bit, so don't make them pay for it.
+	const bool readonly = (vtlb_fullTlbMode && !lo.D);
+
+	for (u32 addr = saddr; addr < eaddr; addr++)
+	{
+		if ((addr & mask) != ((t.VPN2() >> 12) & mask))
+			continue;
+
+		if (map)
+		{
+			vtlb_VMapProtected(addr << 12, pfn + ((addr - saddr) << 12), 0x1000, readonly);
+			EEMemoryTiming::SetPage(addr << 12, pfn + ((addr - saddr) << 12), lo.C);
+		}
+		else
+		{
+			memClearPageAddr(addr << 12);
+			EEMemoryTiming::ClearPage(addr << 12);
+		}
+
+		// The recompiler tracks code in TLB-managed pages by physical address, nothing to throw away.
+		if (!vtlb_IsTlbManagedAddress(addr << 12))
+			Cpu->Clear(addr << 12, 0x400);
+	}
+}
+
+static void MapTLBPages(const tlbs& t, int i)
+{
 	COP0_LOG("MAP TLB %d: 0x%08X-> [0x%08X 0x%08X] S=%d G=%d ASID=%d Mask=0x%03X EntryLo0 PFN=%x EntryLo0 Cache=%x EntryLo1 PFN=%x EntryLo1 Cache=%x VPN2=%x",
 		i, t.VPN2(), t.PFN0(), t.PFN1(), t.isSPR() >> 31, t.isGlobal(), t.EntryHi.ASID,
 		t.Mask(), t.EntryLo0.PFN, t.EntryLo0.C, t.EntryLo1.PFN, t.EntryLo1.C, t.VPN2());
@@ -250,40 +314,136 @@ void MapTLB(const tlbs& t, int i)
 	}
 	else
 	{
-		if (t.EntryLo0.V)
+		UpdateTLBHalf(t, false, true);
+		UpdateTLBHalf(t, true, true);
+	}
+}
+
+static void UnmapTLBPages(const tlbs& t, int i)
+{
+	if (t.isSPR())
+	{
+		vtlb_VMapUnmap(t.VPN2(), 0x4000);
+		for (u32 offset = 0; offset < Ps2MemSize::Scratch; offset += EEMemoryTiming::VIRTUAL_PAGE_SIZE)
+			EEMemoryTiming::ClearPage(t.VPN2() + offset);
+		return;
+	}
+
+	UpdateTLBHalf(t, false, false);
+	UpdateTLBHalf(t, true, false);
+}
+
+void MapTLB(const tlbs& t, int i)
+{
+	s_tlb_mapped[i] = TLBEntryIsVisible(t);
+	if (s_tlb_mapped[i])
+		MapTLBPages(t, i);
+}
+
+// The current ASID changed: swap the entries of the old address space for those of the new one.
+static void SwitchTLBAddressSpace()
+{
+	for (int i = 0; i < static_cast<int>(std::size(tlb)); i++)
+	{
+		if (s_tlb_mapped[i] && !TLBEntryIsVisible(tlb[i]))
 		{
-			mask = ((~t.Mask()) << 1) & 0xfffff;
-			saddr = t.VPN2() >> 12;
-			eaddr = saddr + t.Mask() + 1;
-
-			for (addr = saddr; addr < eaddr; addr++)
-			{
-				if ((addr & mask) == ((t.VPN2() >> 12) & mask))
-				{
-					memSetPageAddr(addr << 12, t.PFN0() + ((addr - saddr) << 12));
-					EEMemoryTiming::SetPage(addr << 12, t.PFN0() + ((addr - saddr) << 12), t.EntryLo0.C);
-					Cpu->Clear(addr << 12, 0x400);
-				}
-			}
-		}
-
-		if (t.EntryLo1.V)
-		{
-			mask = ((~t.Mask()) << 1) & 0xfffff;
-			saddr = (t.VPN2() >> 12) + t.Mask() + 1;
-			eaddr = saddr + t.Mask() + 1;
-
-			for (addr = saddr; addr < eaddr; addr++)
-			{
-				if ((addr & mask) == ((t.VPN2() >> 12) & mask))
-				{
-					memSetPageAddr(addr << 12, t.PFN1() + ((addr - saddr) << 12));
-					EEMemoryTiming::SetPage(addr << 12, t.PFN1() + ((addr - saddr) << 12), t.EntryLo1.C);
-					Cpu->Clear(addr << 12, 0x400);
-				}
-			}
+			UnmapTLBPages(tlb[i], i);
+			s_tlb_mapped[i] = false;
 		}
 	}
+
+	for (int i = 0; i < static_cast<int>(std::size(tlb)); i++)
+	{
+		if (!s_tlb_mapped[i] && TLBEntryIsVisible(tlb[i]))
+		{
+			MapTLBPages(tlb[i], i);
+			s_tlb_mapped[i] = true;
+		}
+	}
+}
+
+void cpuEnterFullTlbMode()
+{
+	if (vtlb_fullTlbMode)
+		return;
+
+	Console.WriteLn(Color_StrongGreen, "COP0: Guest manages its own address spaces, switching to full TLB emulation.");
+
+	for (int i = 0; i < static_cast<int>(std::size(tlb)); i++)
+		UnmapTLBPages(tlb[i], i);
+
+	vtlb_EnterFullTlbMode();
+
+	for (int i = 0; i < static_cast<int>(std::size(tlb)); i++)
+		MapTLB(tlb[i], i);
+
+	// Everything which was recompiled so far assumed that kuseg can't change.
+	Cpu->Reset();
+}
+
+static void cpuLeaveFullTlbMode()
+{
+	if (!vtlb_fullTlbMode)
+		return;
+
+	for (int i = 0; i < static_cast<int>(std::size(tlb)); i++)
+	{
+		if (s_tlb_mapped[i])
+			UnmapTLBPages(tlb[i], i);
+	}
+
+	vtlb_LeaveFullTlbMode();
+	vtlb_VMap(0x00000000, 0x00000000, 0x20000000);
+	vtlb_VMapUnmap(0x20000000, 0x60000000);
+
+	for (int i = 0; i < static_cast<int>(std::size(tlb)); i++)
+		MapTLB(tlb[i], i);
+
+	Cpu->Reset();
+}
+
+// A guest which runs several address spaces gives itself away by using ASIDs.
+static bool TLBStateWantsFullMode()
+{
+	if ((cpuRegs.CP0.n.EntryHi & 0xff) != 0)
+		return true;
+
+	for (const tlbs& t : tlb)
+	{
+		if (!t.isSPR() && !t.isGlobal() && (t.EntryLo0.V || t.EntryLo1.V))
+			return true;
+	}
+
+	return false;
+}
+
+void cpuTlbStateLoaded()
+{
+	if (TLBStateWantsFullMode())
+	{
+		if (!vtlb_fullTlbMode)
+			cpuEnterFullTlbMode();
+		else
+			SwitchTLBAddressSpace();
+	}
+	else
+	{
+		cpuLeaveFullTlbMode();
+	}
+}
+
+void WriteCP0EntryHi(u32 value)
+{
+	const u32 old_value = cpuRegs.CP0.n.EntryHi;
+	cpuRegs.CP0.n.EntryHi = value;
+
+	if (((old_value ^ value) & 0xff) == 0)
+		return;
+
+	if (vtlb_fullTlbMode)
+		SwitchTLBAddressSpace();
+	else if ((value & 0xff) != 0)
+		cpuEnterFullTlbMode();
 }
 
 __inline u32 ConvertPageMask(const u32 PageMask)
@@ -297,48 +457,26 @@ __inline u32 ConvertPageMask(const u32 PageMask)
 
 void UnmapTLB(const tlbs& t, int i)
 {
-	u32 mask, addr;
-	u32 saddr, eaddr;
+	const bool was_mapped = s_tlb_mapped[i];
+	if (was_mapped || !vtlb_fullTlbMode)
+		UnmapTLBPages(t, i);
+	s_tlb_mapped[i] = false;
 
-	if (t.isSPR())
+	// Another visible entry may cover the same pages, don't leave a hole where it still matches.
+	if (was_mapped && vtlb_fullTlbMode && !t.isSPR())
 	{
-		vtlb_VMapUnmap(t.VPN2(), Ps2MemSize::Scratch);
-		for (u32 offset = 0; offset < Ps2MemSize::Scratch; offset += EEMemoryTiming::VIRTUAL_PAGE_SIZE)
-			EEMemoryTiming::ClearPage(t.VPN2() + offset);
-		return;
-	}
-
-	if (t.EntryLo0.V)
-	{
-		mask = ((~t.Mask()) << 1) & 0xfffff;
-		saddr = t.VPN2() >> 12;
-		eaddr = saddr + t.Mask() + 1;
-
-		for (addr = saddr; addr < eaddr; addr++)
+		const u32 start = t.VPN2();
+		const u64 end = static_cast<u64>(start) + ((t.Mask() + 1) << 13);
+		for (int k = static_cast<int>(std::size(tlb)) - 1; k >= 0; k--)
 		{
-			if ((addr & mask) == ((t.VPN2() >> 12) & mask))
-			{
-				memClearPageAddr(addr << 12);
-				EEMemoryTiming::ClearPage(addr << 12);
-				Cpu->Clear(addr << 12, 0x400);
-			}
-		}
-	}
+			const tlbs& o = tlb[k];
+			if (k == i || !s_tlb_mapped[k] || o.isSPR())
+				continue;
 
-	if (t.EntryLo1.V)
-	{
-		mask = ((~t.Mask()) << 1) & 0xfffff;
-		saddr = (t.VPN2() >> 12) + t.Mask() + 1;
-		eaddr = saddr + t.Mask() + 1;
-
-		for (addr = saddr; addr < eaddr; addr++)
-		{
-			if ((addr & mask) == ((t.VPN2() >> 12) & mask))
-			{
-				memClearPageAddr(addr << 12);
-				EEMemoryTiming::ClearPage(addr << 12);
-				Cpu->Clear(addr << 12, 0x400);
-			}
+			const u32 ostart = o.VPN2();
+			const u64 oend = static_cast<u64>(ostart) + ((o.Mask() + 1) << 13);
+			if (ostart < end && start < oend)
+				MapTLBPages(o, k);
 		}
 	}
 
@@ -418,7 +556,11 @@ namespace COP0 {
 		}
 
 		cpuRegs.CP0.n.PageMask = tlb[i].PageMask.Mask << 13;
-		cpuRegs.CP0.n.EntryHi = tlb[i].EntryHi.UL & ~((tlb[i].PageMask.Mask << 13) | 0x1f00);
+		const u32 entry_hi = tlb[i].EntryHi.UL & ~((tlb[i].PageMask.Mask << 13) | 0x1f00);
+		if (vtlb_fullTlbMode)
+			WriteCP0EntryHi(entry_hi); // reading an entry changes the current ASID
+		else
+			cpuRegs.CP0.n.EntryHi = entry_hi;
 		cpuRegs.CP0.n.EntryLo0 = tlb[i].EntryLo0.UL & ~(0xFC000000) & ~1;
 		cpuRegs.CP0.n.EntryLo1 = tlb[i].EntryLo1.UL & ~(0x7C000000) & ~1;
 		// "If both the Global bit of EntryLo0 and EntryLo1 are set to 1, the processor ignores the ASID during TLB lookup."
@@ -447,16 +589,17 @@ namespace COP0 {
 
 	void TLBWR()
 	{
-		const u8 j = cpuRegs.CP0.n.Random & 0x3f;
+		// Random counts down from 47 to Wired on every instruction, which is as good as random for
+		// whoever executes a TLBWR. We don't count instructions, so just step it on every use: that
+		// cycles through all the non-wired entries, replacing the oldest one.
+		const u32 wired = std::min<u32>(cpuRegs.CP0.n.Wired & 0x3f, 47);
+		u32 j = cpuRegs.CP0.n.Random & 0x3f;
+		if (j > 47 || j < wired)
+			j = 47;
+		cpuRegs.CP0.n.Random = (j > wired) ? (j - 1) : 47;
 
-		if (j > 47)
-		{
-			Console.Warning("TLBWR with random > 47! (%d)", j);
-			return;
-		}
-
-		DevCon.Warning("COP0_TLBWR %d:%x,%x,%x,%x\n",
-			cpuRegs.CP0.n.Random, cpuRegs.CP0.n.PageMask, cpuRegs.CP0.n.EntryHi,
+		COP0_LOG("COP0_TLBWR %d:%x,%x,%x,%x",
+			j, cpuRegs.CP0.n.PageMask, cpuRegs.CP0.n.EntryHi,
 			cpuRegs.CP0.n.EntryLo0, cpuRegs.CP0.n.EntryLo1);
 
 		UnmapTLB(tlb[j], j);
@@ -465,33 +608,23 @@ namespace COP0 {
 
 	void TLBP()
 	{
-		int i;
+		// EntryHi: ASID in bits 0-7, VPN2 in bits 13-31.
+		const u32 entry_hi = cpuRegs.CP0.n.EntryHi;
+		const u32 vpn2 = (entry_hi >> 13) & 0x7ffff;
+		const u32 asid = entry_hi & 0xff;
 
-		union
+		cpuRegs.CP0.n.Index = 0x80000000;
+		for (int i = 0; i < 48; i++)
 		{
-			struct
-			{
-				u32 VPN2 : 19;
-				u32 VPN2X : 2;
-				u32 G : 3;
-				u32 ASID : 8;
-			} s;
-			u32 u;
-		} EntryHi32;
+			if (tlb[i].isSPR())
+				continue;
 
-		EntryHi32.u = cpuRegs.CP0.n.EntryHi;
-
-		cpuRegs.CP0.n.Index = 0xFFFFFFFF;
-		for (i = 0; i < 48; i++)
-		{
-			if (tlb[i].VPN2() == ((~tlb[i].Mask()) & (EntryHi32.s.VPN2)) && ((tlb[i].isGlobal()) || ((tlb[i].EntryHi.ASID & 0xff) == EntryHi32.s.ASID)))
+			if (tlb[i].VPN2() == ((vpn2 & ~tlb[i].Mask()) << 13) && (tlb[i].isGlobal() || tlb[i].EntryHi.ASID == asid))
 			{
 				cpuRegs.CP0.n.Index = i;
 				break;
 			}
 		}
-		if (cpuRegs.CP0.n.Index == 0xFFFFFFFF)
-			cpuRegs.CP0.n.Index = 0x80000000;
 	}
 
 	void MFC0()
@@ -555,6 +688,10 @@ cpuRegs.PERF.n.pccr, cpuRegs.PERF.n.pcr0, cpuRegs.PERF.n.pcr1, _Imm_ & 0x3F);*/
 			case 9:
 				cpuRegs.lastCOP0Cycle = cpuRegs.cycle;
 				cpuRegs.CP0.r[9] = cpuRegs.GPR.r[_Rt_].UL[0];
+				break;
+
+			case 10:
+				WriteCP0EntryHi(cpuRegs.GPR.r[_Rt_].UL[0]);
 				break;
 
 			case 12:
