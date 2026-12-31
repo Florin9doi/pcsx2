@@ -27,7 +27,6 @@
 */
 
 #include "hid.h"
-#include "input-keymap.h"
 
 #include <algorithm>
 #include <cassert>
@@ -37,268 +36,6 @@
 #define HID_USAGE_ERROR_ROLLOVER 0x01
 #define HID_USAGE_POSTFAIL 0x02
 #define HID_USAGE_ERROR_UNDEFINED 0x03
-
-/* Indices are QEMU keycodes, values are from HID Usage Table.  Indices
-* above 0x80 are for keys that come after 0xe0 or 0xe1+0x1d or 0xe1+0x9d.  */
-static const uint8_t hid_usage_keys[0x100] = {
-	0x00,
-	0x29,
-	0x1e,
-	0x1f,
-	0x20,
-	0x21,
-	0x22,
-	0x23,
-	0x24,
-	0x25,
-	0x26,
-	0x27,
-	0x2d,
-	0x2e,
-	0x2a,
-	0x2b,
-	0x14,
-	0x1a,
-	0x08,
-	0x15,
-	0x17,
-	0x1c,
-	0x18,
-	0x0c,
-	0x12,
-	0x13,
-	0x2f,
-	0x30,
-	0x28,
-	0xe0,
-	0x04,
-	0x16,
-	0x07,
-	0x09,
-	0x0a,
-	0x0b,
-	0x0d,
-	0x0e,
-	0x0f,
-	0x33,
-	0x34,
-	0x35,
-	0xe1,
-	0x31,
-	0x1d,
-	0x1b,
-	0x06,
-	0x19,
-	0x05,
-	0x11,
-	0x10,
-	0x36,
-	0x37,
-	0x38,
-	0xe5,
-	0x55,
-	0xe2,
-	0x2c,
-	0x39,
-	0x3a,
-	0x3b,
-	0x3c,
-	0x3d,
-	0x3e,
-	0x3f,
-	0x40,
-	0x41,
-	0x42,
-	0x43,
-	0x53,
-	0x47,
-	0x5f,
-	0x60,
-	0x61,
-	0x56,
-	0x5c,
-	0x5d,
-	0x5e,
-	0x57,
-	0x59,
-	0x5a,
-	0x5b,
-	0x62,
-	0x63,
-	0x46,
-	0x00,
-	0x64,
-	0x44,
-	0x45,
-	0x68,
-	0x69,
-	0x6a,
-	0x6b,
-	0x6c,
-	0x6d,
-	0x6e,
-	0xe8,
-	0xe9,
-	0x71,
-	0x72,
-	0x73,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x85,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0xe3,
-	0xe7,
-	0x65,
-
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x58,
-	0xe4,
-	0x00,
-	0x00,
-	0x7f,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x81,
-	0x00,
-	0x80,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x54,
-	0x00,
-	0x46,
-	0xe6,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x48,
-	0x48,
-	0x4a,
-	0x52,
-	0x4b,
-	0x00,
-	0x50,
-	0x00,
-	0x4f,
-	0x00,
-	0x4d,
-	0x51,
-	0x4e,
-	0x49,
-	0x4c,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0xe3,
-	0xe7,
-	0x65,
-	0x66,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-	0x00,
-};
 
 bool hid_has_events(HIDState* hs)
 {
@@ -448,149 +185,71 @@ static void hid_pointer_sync(HIDState* hs)
 
 static void hid_keyboard_process_keycode(HIDState* hs);
 
-static void hid_keyboard_event(HIDState* hs, InputEvent* evt)
+void hid_keyboard_event(HIDState* hs, uint8_t usage, bool down)
 {
-	int scancodes[3];
-	InputKeyEvent* key = &evt->u.key;
-	const int count = qemu_input_key_value_to_scancode(&key->key,
-											 key->down,
-											 scancodes);
-
 	// The guest takes one entry per report. When it doesn't poll for a while (the emulation was paused or stalled),
 	// apply the oldest entries to the key state instead of dropping new ones: a dropped release left the key held
 	// down, and the guest repeated it. The guest may miss a short press, but the state matches the host keyboard.
-	while (hs->n + count > QUEUE_LENGTH)
+	while (hs->n >= QUEUE_LENGTH)
 		hid_keyboard_process_keycode(hs);
 
-	for (int i = 0; i < count; i++)
-	{
-		const int slot = (hs->head + hs->n) & QUEUE_MASK;
-		hs->n++;
-		hs->kbd.keycodes[slot] = scancodes[i];
-	}
+	const int slot = (hs->head + hs->n) & QUEUE_MASK;
+	hs->n++;
+	hs->kbd.keycodes[slot] = HID_KBD_ENTRY_USAGE | (down ? 0 : HID_KBD_ENTRY_RELEASE) | usage;
 	hs->event(hs);
 }
 
 static void hid_keyboard_process_keycode(HIDState* hs)
 {
-	uint8_t hid_code, index, key;
-	int i, keycode, slot;
-
 	if (hs->n == 0)
 	{
 		return;
 	}
-	slot = hs->head & QUEUE_MASK;
+
+	const uint32_t entry = hs->kbd.keycodes[hs->head & QUEUE_MASK];
 	QUEUE_INCR(hs->head);
 	hs->n--;
-	keycode = hs->kbd.keycodes[slot];
 
-	if (!hs->n)
+	// Save states of older versions queued PS/2 scancodes, those entries are dropped.
+	if (!(entry & HID_KBD_ENTRY_USAGE))
 	{
-		//trace_hid_kbd_queue_empty();
+		return;
 	}
 
-	key = keycode & 0x7f;
-	index = key | ((hs->kbd.modifiers & (1 << 8)) >> 1);
-	hid_code = hid_usage_keys[index];
-	hs->kbd.modifiers &= ~(1 << 8);
+	const uint8_t usage = entry & 0xff;
+	const bool release = (entry & HID_KBD_ENTRY_RELEASE) != 0;
 
-	switch (hid_code)
+	// Ctrl, Shift, Alt and GUI (left E0-E3, right E4-E7) are bits in the first byte of the report.
+	if (usage >= 0xe0 && usage <= 0xe7)
 	{
-		case 0x00:
-			return;
-
-		case 0xe0:
-			assert(key == 0x1d);
-			if (hs->kbd.modifiers & (1 << 9))
-			{
-				/* The hid_codes for the 0xe1/0x1d scancode sequence are 0xe9/0xe0.
-				* Here we're processing the second hid_code.  By dropping bit 9
-				* and setting bit 8, the scancode after 0x1d will access the
-				* second half of the table.
-				*/
-				hs->kbd.modifiers ^= (1 << 8) | (1 << 9);
-				return;
-			}
-			/* fall through to process Ctrl_L */
-			//case 0xe1 ... 0xe7:
-			[[fallthrough]];
-		case 0xe1:
-		case 0xe2:
-		case 0xe3:
-		case 0xe4:
-		case 0xe5:
-		case 0xe6:
-		case 0xe7:
-			/* Ctrl_L/Ctrl_R, Shift_L/Shift_R, Alt_L/Alt_R, Win_L/Win_R.
-			* Handle releases here, or fall through to process presses.
-			*/
-			if (keycode & (1 << 7))
-			{
-				hs->kbd.modifiers &= ~(1 << (hid_code & 0x0f));
-				return;
-			}
-			/* fall through */
-		case 0xe8:
-		case 0xe9:
-			/* USB modifiers are just 1 byte long.  Bits 8 and 9 of
-			* hs->kbd.modifiers implement a state machine that detects the
-			* 0xe0 and 0xe1/0x1d sequences.  These bits do not follow the
-			* usual rules where bit 7 marks released keys; they are cleared
-			* elsewhere in the function as the state machine dictates.
-			*/
-			hs->kbd.modifiers |= 1 << (hid_code & 0x0f);
-			return;
-
-		case 0xea:
-		case 0xeb:
-		case 0xec:
-		case 0xed:
-		case 0xee:
-		case 0xef:
-#ifdef _DEBUG
-			abort();
-#endif
-		default:
-			break;
-	}
-
-	if (keycode & (1 << 7))
-	{
-		for (i = hs->kbd.keys - 1; i >= 0; i--)
-		{
-			if (hs->kbd.key[i] == hid_code)
-			{
-				hs->kbd.key[i] = hs->kbd.key[--hs->kbd.keys];
-				hs->kbd.key[hs->kbd.keys] = 0x00;
-				break;
-			}
-		}
-		if (i < 0)
-		{
-			return;
-		}
-	}
-	else
-	{
-		for (i = hs->kbd.keys - 1; i >= 0; i--)
-		{
-			if (hs->kbd.key[i] == hid_code)
-			{
-				break;
-			}
-		}
-		if (i < 0)
-		{
-			if (hs->kbd.keys < (int32_t)sizeof(hs->kbd.key))
-			{
-				hs->kbd.key[hs->kbd.keys++] = hid_code;
-			}
-		}
+		const uint16_t bit = 1 << (usage - 0xe0);
+		if (release)
+			hs->kbd.modifiers &= ~bit;
 		else
+			hs->kbd.modifiers |= bit;
+		return;
+	}
+
+	int i;
+	for (i = hs->kbd.keys - 1; i >= 0; i--)
+	{
+		if (hs->kbd.key[i] == usage)
 		{
-			return;
+			break;
 		}
+	}
+
+	if (release)
+	{
+		if (i >= 0)
+		{
+			hs->kbd.key[i] = hs->kbd.key[--hs->kbd.keys];
+			hs->kbd.key[hs->kbd.keys] = 0x00;
+		}
+	}
+	else if (i < 0 && hs->kbd.keys < (int32_t)sizeof(hs->kbd.key))
+	{
+		hs->kbd.key[hs->kbd.keys++] = usage;
 	}
 }
 
@@ -796,11 +455,7 @@ void hid_init(HIDState* hs, int kind, HIDEventFunc event)
 	hs->kind = kind;
 	hs->event = event;
 
-	if (hs->kind == HID_KEYBOARD)
-	{
-		hs->kbd.eh_entry = hid_keyboard_event;
-	}
-	else if (hs->kind == HID_MOUSE || hs->kind == HID_TABLET)
+	if (hs->kind == HID_MOUSE || hs->kind == HID_TABLET)
 	{
 		hs->ptr.eh_entry = hid_pointer_event;
 		hs->ptr.eh_sync = hid_pointer_sync;

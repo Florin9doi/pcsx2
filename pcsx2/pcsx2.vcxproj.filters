@@ -1244,9 +1244,6 @@
     <ClCompile Include="USB\USB.cpp">
       <Filter>System\Ps2\USB</Filter>
     </ClCompile>
-    <ClCompile Include="USB\qemu-usb\input-keymap-qcode-to-qnum.cpp">
-      <Filter>System\Ps2\USB\qemu-usb</Filter>
-    </ClCompile>
     <ClCompile Include="USB\qemu-usb\usb-ohci.cpp">
       <Filter>System\Ps2\USB\qemu-usb</Filter>
     </ClCompile>
@@ -2389,9 +2386,6 @@
       <Filter>System\Ps2\USB\qemu-usb</Filter>
     </ClInclude>
     <ClInclude Include="USB\qemu-usb\hid.h">
-      <Filter>System\Ps2\USB\qemu-usb</Filter>
-    </ClInclude>
-    <ClInclude Include="USB\qemu-usb\input-keymap.h">
       <Filter>System\Ps2\USB\qemu-usb</Filter>
     </ClInclude>
     <ClInclude Include="USB\shared\ringbuffer.h">

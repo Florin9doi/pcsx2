@@ -1368,14 +1368,16 @@ bool InputManager::PreprocessEvent(InputBindingKey key, float value, GenericInpu
 		if (ImGuiManager::ProcessHostKeyEvent(key, value))
 			return true;
 
-		// While released the keys only go to the hotkeys. A release still reaches the keyboard if it holds the key.
+		// The keyboards only get changes: a press of a key they hold or a release of one they don't is dropped.
+		// While released the keys only go to the hotkeys, a release still reaches the keyboard if it holds the key.
 		const auto it = std::find(s_keyboard_device_keys_down.begin(), s_keyboard_device_keys_down.end(), key);
-		if (!s_input_released.load(std::memory_order_relaxed) || (value <= 0.0f && it != s_keyboard_device_keys_down.end()))
+		const bool held = (it != s_keyboard_device_keys_down.end());
+		if (value > 0.0f ? (!held && !s_input_released.load(std::memory_order_relaxed)) : held)
 		{
-			if (value > 0.0f && it == s_keyboard_device_keys_down.end())
-				s_keyboard_device_keys_down.push_back(key);
-			else if (value <= 0.0f && it != s_keyboard_device_keys_down.end())
+			if (held)
 				s_keyboard_device_keys_down.erase(it);
+			else
+				s_keyboard_device_keys_down.push_back(key);
 
 			for (const KeyboardEventCallback& kbc : s_keyboard_event_callbacks)
 				kbc(key, value);
