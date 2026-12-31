@@ -46,6 +46,7 @@ Q_SIGNALS:
 protected:
 	void handleCloseEvent(QCloseEvent* event);
 	void handleKeyInputEvent(QEvent* event);
+	void releaseAllKeys();
 	bool event(QEvent* event) override;
 	bool eventFilter(QObject* object, QEvent* event) override;
 
@@ -79,6 +80,10 @@ private:
 	bool m_cursor_hidden = false;
 
 	std::vector<int> m_keys_pressed_with_modifiers;
+
+	// Code sent for each key which is down, by native scan code. The code of a key depends on the modifiers
+	// (Shift+Tab gives Backtab, Shift turns the keypad keys into Home, Up...), so a release has to use the code of its press.
+	std::vector<std::pair<quint32, u32>> m_pressed_scancodes;
 
 	u32 m_last_window_width = 0;
 	u32 m_last_window_height = 0;

@@ -114,6 +114,7 @@ namespace InputManager
 	static void AddFireWireBindings(SettingsInterface& si, bool is_profile);
 	static void UpdateContinuedVibration();
 	static void GenerateRelativeMouseEvents();
+	static void ReleaseKeyboardDeviceKeys();
 
 	static bool DoEventHook(InputBindingKey key, float value);
 	static bool PreprocessEvent(InputBindingKey key, float value, GenericInputBinding generic_key,
@@ -187,6 +188,7 @@ static float s_pointer_inertia = 0.0f;
 using PointerMoveCallback = std::function<void(InputBindingKey key, float value)>;
 using KeyboardEventCallback = std::function<void(InputBindingKey key, float value)>;
 static std::vector<KeyboardEventCallback> s_keyboard_event_callbacks;
+static std::vector<InputBindingKey> s_keyboard_device_keys_down; // keys held on the emulated keyboards
 static std::vector<std::pair<u32, PointerMoveCallback>> s_pointer_move_callbacks;
 
 // ------------------------------------------------------------------------
@@ -1251,8 +1253,21 @@ bool InputManager::ProcessEvent(InputBindingKey key, float value, bool skip_butt
 	return true;
 }
 
+void InputManager::ReleaseKeyboardDeviceKeys()
+{
+	for (const InputBindingKey& down : std::exchange(s_keyboard_device_keys_down, {}))
+	{
+		for (const KeyboardEventCallback& kbc : s_keyboard_event_callbacks)
+			kbc(down, 0.0f);
+	}
+}
+
 void InputManager::ClearBindStateFromSource(InputBindingKey key)
 {
+	// Emulated keyboards get the whole keyboard, not bindings.
+	if (key.source_type == InputSourceType::Keyboard)
+		ReleaseKeyboardDeviceKeys();
+
 	// Why are we doing it this way? Because any of the bindings could cause a reload and invalidate our iterators :(.
 	// Axis handlers should be fine, so we'll do those as a first pass.
 	for (const auto& [match_key, binding] : s_binding_map)
@@ -1324,6 +1339,12 @@ bool InputManager::PreprocessEvent(InputBindingKey key, float value, GenericInpu
 	{
 		if (ImGuiManager::ProcessHostKeyEvent(key, value))
 			return true;
+
+		const auto it = std::find(s_keyboard_device_keys_down.begin(), s_keyboard_device_keys_down.end(), key);
+		if (value > 0.0f && it == s_keyboard_device_keys_down.end())
+			s_keyboard_device_keys_down.push_back(key);
+		else if (value <= 0.0f && it != s_keyboard_device_keys_down.end())
+			s_keyboard_device_keys_down.erase(it);
 
 		for (const KeyboardEventCallback& kbc : s_keyboard_event_callbacks)
 			kbc(key, value);
@@ -1694,6 +1715,7 @@ void InputManager::ReloadBindings(SettingsInterface& si, SettingsInterface& bind
 
 	s_binding_map.clear();
 	s_pad_vibration_array.clear();
+	ReleaseKeyboardDeviceKeys();
 	s_keyboard_event_callbacks.clear();
 	s_pointer_move_callbacks.clear();
 	s_controller_button_generic_map.clear();

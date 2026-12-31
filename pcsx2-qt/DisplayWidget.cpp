@@ -48,6 +48,12 @@ DisplaySurface::DisplaySurface()
 	m_resize_debounce_timer->setSingleShot(true);
 	m_resize_debounce_timer->setTimerType(Qt::PreciseTimer);
 	connect(m_resize_debounce_timer, &QTimer::timeout, this, &DisplaySurface::onResizeDebounceTimer);
+
+	// Keys released in another window never send their release here.
+	connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* focus) {
+		if (focus != this && !(focus && focus->isAncestorOf(this)))
+			releaseAllKeys();
+	});
 }
 
 DisplaySurface::~DisplaySurface()
@@ -451,9 +457,27 @@ void DisplaySurface::handleKeyInputEvent(QEvent* event)
 			// but I can't think of a better way of handling it, and there doesn't appear to be
 			// any window flag which changes this behavior that I can see.
 
-			const u32 key = QtUtils::KeyEventToCode(key_event);
+			u32 key = QtUtils::KeyEventToCode(key_event);
 			const Qt::KeyboardModifiers modifiers = key_event->modifiers();
 			const bool pressed = (key_event->type() == QEvent::KeyPress);
+			if (const quint32 scancode = key_event->nativeScanCode())
+			{
+				const auto sit = std::find_if(m_pressed_scancodes.begin(), m_pressed_scancodes.end(),
+					[scancode](const auto& p) { return p.first == scancode; });
+				if (pressed)
+				{
+					if (sit != m_pressed_scancodes.end())
+						sit->second = key;
+					else
+						m_pressed_scancodes.emplace_back(scancode, key);
+				}
+				else if (sit != m_pressed_scancodes.end())
+				{
+					key = sit->second;
+					m_pressed_scancodes.erase(sit);
+				}
+			}
+
 			const auto it = std::find(m_keys_pressed_with_modifiers.begin(), m_keys_pressed_with_modifiers.end(), key);
 			if (it != m_keys_pressed_with_modifiers.end())
 			{
@@ -478,6 +502,18 @@ void DisplaySurface::handleKeyInputEvent(QEvent* event)
 			pxAssert(false);
 			return;
 	}
+}
+
+void DisplaySurface::releaseAllKeys()
+{
+	m_keys_pressed_with_modifiers.clear();
+	m_pressed_scancodes.clear();
+	if (!QtHost::IsVMValid())
+		return;
+
+	Host::RunOnCPUThread([]() {
+		InputManager::ClearBindStateFromSource(InputManager::MakeHostKeyboardKey(0));
+	});
 }
 
 void DisplaySurface::onResizeDebounceTimer()
