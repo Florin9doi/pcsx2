@@ -8,6 +8,7 @@
 #include "SettingWidgetBinder.h"
 
 #include "Achievements.h"
+#include "CDVD/Mecha/MechaLLE.h"
 #include "Host.h"
 #include "VMManager.h"
 
@@ -54,11 +55,14 @@ void LogWindow::updateSettings()
 	const bool new_enabled = Host::GetBaseBoolSettingValue("Logging", "EnableLogWindow", false) && !Host::InNoGUIMode();
 	const bool attach_to_main = Host::GetBaseBoolSettingValue("Logging", "AttachLogWindowToMainWindow", true);
 	const bool curr_enabled = Log::IsHostOutputEnabled();
-	const bool input_enabled = Host::GetBaseBoolSettingValue("Logging", "ShowEESIOInput");
-
-	if (g_log_window && g_log_window->m_line_input)
+	if (g_log_window)
 	{
-		g_log_window->m_input_widget->setVisible(input_enabled);
+		for (int i = 0; i < INPUT_COUNT; i++)
+		{
+			InputRow& row = g_log_window->m_inputs[i];
+			if (row.widget)
+				row.widget->setVisible(Host::GetBaseBoolSettingValue("Logging", inputSettingKey(static_cast<InputTarget>(i))));
+		}
 	}
 
 	if (new_enabled == curr_enabled)
@@ -187,7 +191,11 @@ void LogWindow::createUi()
 
 	action = settings_menu->addAction(tr("Show EE SIO &Input"));
 	action->setCheckable(true);
-	SettingWidgetBinder::BindWidgetToBoolSetting(nullptr, action, "Logging", "ShowEESIOInput", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(nullptr, action, "Logging", inputSettingKey(INPUT_EE_SIO), false);
+
+	action = settings_menu->addAction(tr("Show MechaCon &UART Input"));
+	action->setCheckable(true);
+	SettingWidgetBinder::BindWidgetToBoolSetting(nullptr, action, "Logging", inputSettingKey(INPUT_MECHACON_UART), false);
 
 	settings_menu->addSeparator();
 
@@ -200,27 +208,6 @@ void LogWindow::createUi()
 	m_text->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
 	m_text->setWordWrapMode(QTextOption::WrapAnywhere);
 	m_text->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-
-	m_line_input = new QLineEdit(this);
-	connect(m_line_input, &QLineEdit::returnPressed, this, &LogWindow::onInputEntered);
-
-	m_local_echo_checkbox = new QCheckBox(tr("Local Echo"), this);
-	m_local_echo_checkbox->setChecked(m_local_echo);
-	connect(m_local_echo_checkbox, &QCheckBox::checkStateChanged, this, [&](Qt::CheckState state) {
-		m_local_echo = state == Qt::CheckState::Checked;
-	});
-
-	m_newline_on_enter_checkbox = new QCheckBox(tr("Newline on send"), this);
-	m_newline_on_enter_checkbox->setChecked(m_newline_on_enter);
-	connect(m_newline_on_enter_checkbox, &QCheckBox::checkStateChanged, this, [&](Qt::CheckState state) {
-		m_newline_on_enter = state == Qt::CheckState::Checked;
-	});
-
-	m_input_hbox = new QHBoxLayout;
-	m_input_hbox->addWidget(m_line_input, 1);
-	m_input_hbox->addWidget(m_local_echo_checkbox);
-	m_input_hbox->addWidget(m_newline_on_enter_checkbox);
-	m_input_hbox->setSpacing(8);
 
 #if defined(_WIN32)
 	QFont font("Consolas");
@@ -235,17 +222,54 @@ void LogWindow::createUi()
 	m_text->setFont(font);
 
 	QWidget* central_widget = new QWidget(this);
-	m_input_widget = new QWidget(this);
-	m_input_widget->setVisible(Host::GetBaseBoolSettingValue("Logging", "ShowEESIOInput"));
-	m_input_widget->setLayout(m_input_hbox);
-
 	QVBoxLayout* vlayout = new QVBoxLayout(central_widget);
 	vlayout->setContentsMargins(0, 0, 0, 0);
 	vlayout->setSpacing(0);
 	vlayout->addWidget(m_text);
-	vlayout->addWidget(m_input_widget);
+	for (int i = 0; i < INPUT_COUNT; i++)
+	{
+		createInputRow(static_cast<InputTarget>(i));
+		vlayout->addWidget(m_inputs[i].widget);
+	}
 
 	setCentralWidget(central_widget);
+}
+
+const char* LogWindow::inputSettingKey(InputTarget target)
+{
+	return (target == INPUT_MECHACON_UART) ? "ShowMechaconUARTInput" : "ShowEESIOInput";
+}
+
+void LogWindow::createInputRow(InputTarget target)
+{
+	InputRow& row = m_inputs[target];
+
+	row.line = new QLineEdit(this);
+	row.line->setPlaceholderText((target == INPUT_MECHACON_UART) ? tr("MechaCon UART") : tr("EE SIO"));
+	connect(row.line, &QLineEdit::returnPressed, this, [this, target]() { onInputEntered(target); });
+
+	QCheckBox* local_echo = new QCheckBox(tr("Local Echo"), this);
+	local_echo->setChecked(row.local_echo);
+	connect(local_echo, &QCheckBox::checkStateChanged, this, [&row](Qt::CheckState state) {
+		row.local_echo = state == Qt::CheckState::Checked;
+	});
+
+	QCheckBox* newline = new QCheckBox(tr("Newline on send"), this);
+	newline->setChecked(row.newline_on_enter);
+	connect(newline, &QCheckBox::checkStateChanged, this, [&row](Qt::CheckState state) {
+		row.newline_on_enter = state == Qt::CheckState::Checked;
+	});
+
+	QHBoxLayout* hbox = new QHBoxLayout;
+	hbox->addWidget(row.line, 1);
+	hbox->addWidget(local_echo);
+	hbox->addWidget(newline);
+	hbox->setSpacing(8);
+	hbox->setContentsMargins(4, 2, 4, 2);
+
+	row.widget = new QWidget(this);
+	row.widget->setVisible(Host::GetBaseBoolSettingValue("Logging", inputSettingKey(target)));
+	row.widget->setLayout(hbox);
 }
 
 void LogWindow::onClearTriggered()
@@ -412,55 +436,74 @@ void LogWindow::appendMessage(quint32 level, quint32 color, const QString& messa
 	}
 }
 
-void LogWindow::onInputEntered()
+void LogWindow::onInputEntered(InputTarget target)
 {
-	QString text = m_line_input->text();
-	if (text.isEmpty() && !m_newline_on_enter)
+	InputRow& row = m_inputs[target];
+	QString text = row.line->text();
+	if (text.isEmpty() && !row.newline_on_enter)
 		return;
 
-	if (m_newline_on_enter)
-		text.append('\n');
+	// The MechaCon's test protocol ends a line with CR (LF works on the Dragon too).
+	const bool newline = row.newline_on_enter;
+	if (newline)
+		text.append((target == INPUT_MECHACON_UART) ? '\r' : '\n');
 
-	if (!m_line_input->isEnabled())
+	if (!row.line->isEnabled())
 		return;
 
-	bool focus = m_line_input->hasFocus();
-	m_line_input->setDisabled(true);
+	bool focus = row.line->hasFocus();
+	row.line->setDisabled(true);
 
 	const QPointer<LogWindow> window(this);
 	std::string str = text.toUtf8().toStdString();
 
-	Host::RunOnCPUThread([str = std::move(str), focus, window]() {
+	Host::RunOnCPUThread([str = std::move(str), focus, window, target, newline]() {
+		const char* name = (target == INPUT_MECHACON_UART) ? "the MechaCon UART" : "EE SIO RX FIFO";
 		bool success = true;
 
 		if (!VMManager::HasValidVM())
 		{
-			Console.Warning("Cannot write to EE SIO RX FIFO while there is no virtual machine running.");
+			Console.Warning("Cannot write to %s while there is no virtual machine running.", name);
 			success = false;
 		}
 
 		if (success && Achievements::IsHardcoreModeActive())
 		{
-			Console.Warning("Cannot write to EE SIO RX FIFO while RetroAchievements hardcore mode is active.");
+			Console.Warning("Cannot write to %s while RetroAchievements hardcore mode is active.", name);
 			success = false;
 		}
 
 		if (success)
-			success = VMManager::WriteBytesToEESIORXFIFO({reinterpret_cast<const u8*>(str.data()), str.size()});
+		{
+			const u8* data = reinterpret_cast<const u8*>(str.data());
+			if (target == INPUT_MECHACON_UART)
+			{
+				success = MechaLLE::WriteUART(data, str.size());
+				if (!success)
+					Console.Warning("Cannot write to the MechaCon UART: no MechaCon firmware is running (Firmware settings).");
+			}
+			else
+			{
+				success = VMManager::WriteBytesToEESIORXFIFO({data, str.size()});
+			}
+		}
 
-		QtHost::RunOnUIThread([success, str = std::move(str), focus, window]() {
+		QtHost::RunOnUIThread([success, str = std::move(str), focus, window, target, newline]() {
 			if (!window)
 				return;
 
+			InputRow& row = window->m_inputs[target];
 			if (success)
 			{
-				window->m_line_input->clear();
+				row.line->clear();
 
-				if (window->m_local_echo)
+				if (row.local_echo)
 				{
 					// appendMessage expects a newline to be at the end of the string
 					QString text = QString::fromStdString(str);
-					window->appendMessage(0, 0, window->m_newline_on_enter ? text : (text + '\n'));
+					if (newline)
+						text.chop(1);
+					window->appendMessage(0, 0, text + '\n');
 				}
 
 				QTextCursor cursor(window->m_text->textCursor());
@@ -468,9 +511,9 @@ void LogWindow::onInputEntered()
 				window->m_text->setTextCursor(cursor);
 			}
 
-			window->m_line_input->setDisabled(false);
+			row.line->setDisabled(false);
 			if (focus)
-				window->m_line_input->setFocus();
+				row.line->setFocus();
 		});
 	});
 }

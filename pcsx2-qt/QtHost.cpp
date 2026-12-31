@@ -16,6 +16,7 @@
 #include "pcsx2/Achievements.h"
 #include "pcsx2/BuildVersion.h"
 #include "pcsx2/CDVD/CDVD.h"
+#include "pcsx2/CDVD/Mecha/MechaLLE.h"
 #include "pcsx2/Counters.h"
 #include "pcsx2/DebugTools/Debug.h"
 #include "pcsx2/GS.h"
@@ -2206,6 +2207,7 @@ void QtHost::PrintCommandLineHelp(const std::string_view progname)
 	std::fprintf(stderr, "  -biosfile <path>: Uses the specified BIOS file instead of the configured one.\n");
 	std::fprintf(stderr, "  -fastboot: Force fast boot for provided filename.\n");
 	std::fprintf(stderr, "  -slowboot: Force slow boot for provided filename.\n");
+	std::fprintf(stderr, "  -mechatest: Starts the emulated MechaCon firmware in its factory test mode.\n");
 	std::fprintf(stderr, "  -state <index>: Loads specified save state by index.\n");
 	std::fprintf(stderr, "  -statefile <filename>: Loads state from the specified filename.\n");
 	std::fprintf(stderr, "  -fullscreen: Enters fullscreen mode immediately after starting.\n");
@@ -2292,6 +2294,11 @@ bool QtHost::ParseCommandLineOptions(const QStringList& args, std::shared_ptr<VM
 			else if (CHECK_ARG(QStringLiteral("-slowboot")))
 			{
 				AutoBoot(autoboot)->fast_boot = false;
+				continue;
+			}
+			else if (CHECK_ARG(QStringLiteral("-mechatest")))
+			{
+				MechaLLE::SetTestMode(true);
 				continue;
 			}
 			else if (CHECK_ARG_PARAM(QStringLiteral("-state")))

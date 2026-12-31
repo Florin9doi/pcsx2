@@ -28,6 +28,7 @@ namespace
 {
 	std::unique_ptr<Mecha::Board> s_board;
 	u32 s_version = 0;
+	bool s_test_mode = false; // -mechatest
 	u32 s_last_iop_cycle = 0;
 	u8* s_nvram = nullptr;
 	u64 s_firmware_hash = 0; // FNV-1a of the firmware, a state only loads on the same one
@@ -135,6 +136,23 @@ namespace
 	}
 } // namespace
 
+void MechaLLE::SetTestMode(bool test)
+{
+	s_test_mode = test;
+}
+
+bool MechaLLE::WriteUART(const u8* data, size_t size)
+{
+	if (!s_board)
+		return false;
+	CatchUp();
+	s_board->UARTReceive(data, size);
+	// The board otherwise only runs when an S-command comes, give it time to answer now. Like the capped catch
+	// up, this doesn't keep the MechaCon's time exactly in step with the IOP.
+	s_board->Run(s_board->GetClock() / 20);
+	return true;
+}
+
 bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 {
 	Close();
@@ -228,6 +246,9 @@ bool MechaLLE::Open(u8* nvram, const u16* eks, bool psx, u32 bios_region)
 		}
 	};
 
+	if (s_test_mode)
+		Console.WriteLn("MechaCon: factory test mode.");
+	board->SetTestMode(s_test_mode);
 	board->Start();
 	if (board->HasCrashed())
 		return false;

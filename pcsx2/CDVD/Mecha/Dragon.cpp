@@ -127,6 +127,8 @@ void Dragon::Reset()
 	m_host_irq_mask_e4 = 0;
 	// Inputs idle high: buttons released (port 4 bit 1 power, bit 6 reset), EEPROM ready (port 8 bit 6).
 	m_gpio_in.fill(0xFF);
+	if (m_test_mode)
+		m_gpio_in[10] &= ~0x80;
 	m_sio_buf.fill(0);
 	m_sio_count = 0;
 	m_sio_control = 0;

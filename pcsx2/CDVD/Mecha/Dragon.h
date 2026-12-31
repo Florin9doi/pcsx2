@@ -69,11 +69,13 @@ namespace Mecha
 		u8 GetGPIOOutput(int port) const;
 		// PSX (DESR): its clock chip differs. Takes effect at the next Reset().
 		void SetPSX(bool psx) { m_psx = psx; }
+		// GPIO port A (10) bit 7 low at reset: the UART test protocol answers, S-commands work as usual (5.14, 6.12).
+		void SetTestMode(bool test) override { m_test_mode = test; }
 		void SetKeyStore(const u16* data) { std::memcpy(m_keystore.data(), data, sizeof(u16) * m_keystore.size()); }
 		void SetADCInput(int channel, u8 value) { m_adc_input[channel & 7] = value; }
 		// Factory test UART (0x03003800): bytes typed into its RX side. The firmware's TESTMODE protocol is hex text
 		// ending with CR or LF; what it sends back is logged a line at a time ("MechaCon UART:").
-		void UARTReceive(const u8* data, size_t size);
+		void UARTReceive(const u8* data, size_t size) override;
 
 		u8 PeekRAM8(u32 addr) const { return m_ram[(addr - RAM_BASE) & (RAM_SIZE - 1)]; }
 		u32 PeekRAM32(u32 addr) const
@@ -200,6 +202,7 @@ namespace Mecha
 		s32 m_sio_busy = 0; // cycles until the transfer is done
 		RTCEEPROM m_chip;
 		bool m_psx = false;
+		bool m_test_mode = false;
 
 		// A/D converter (0x03002000): +0 bits 0-2 channel, +4 bit 2 start, +0xC result, source 9 when done.
 		std::array<u8, 8> m_adc_input{};

@@ -19,6 +19,13 @@ namespace MechaLLE
 	void Close();
 	bool IsActive();
 
+	// Factory test mode (command line -mechatest), used from the next Open().
+	void SetTestMode(bool test);
+
+	// Types bytes into the factory test UART (log window). The Dragon only answers in test mode. Returns false
+	// when no firmware runs.
+	bool WriteUART(const u8* data, size_t size);
+
 	// The version reported by S-command 03:00, in the layout of the .mec files.
 	u32 GetVersion();
 

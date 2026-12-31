@@ -39,25 +39,36 @@ private Q_SLOTS:
 	void onClearTriggered();
 	void onSaveTriggered();
 	void appendMessage(quint32 level, quint32 color, const QString& message);
-	void onInputEntered();
 
 private:
 	static constexpr int DEFAULT_WIDTH = 750;
 	static constexpr int DEFAULT_HEIGHT = 400;
 
+	// A line to type into one of the emulated serial ports.
+	enum InputTarget
+	{
+		INPUT_EE_SIO,
+		INPUT_MECHACON_UART,
+		INPUT_COUNT
+	};
+	struct InputRow
+	{
+		QWidget* widget = nullptr;
+		QLineEdit* line = nullptr;
+		bool local_echo = false;
+		bool newline_on_enter = true;
+	};
+
 	void saveSize();
 	void restoreSize();
+	void createInputRow(InputTarget target);
+	void onInputEntered(InputTarget target);
+	static const char* inputSettingKey(InputTarget target);
 
 	QPlainTextEdit* m_text;
-	QLineEdit* m_line_input;
 	QMenu* m_level_menu;
-	QWidget* m_input_widget;
-	QHBoxLayout* m_input_hbox;
-	QCheckBox* m_local_echo_checkbox;
-	QCheckBox* m_newline_on_enter_checkbox;
+	InputRow m_inputs[INPUT_COUNT];
 
-	bool m_local_echo = false;
-	bool m_newline_on_enter = true;
 	bool m_attached_to_main_window = true;
 	bool m_destroying = false;
 };

@@ -55,6 +55,9 @@ namespace Mecha
 			Run(CLOCK * 3 / 2);
 		}
 		void Run(u32 cycles) override;
+		// Nothing to do: the UART test protocol of these firmwares always answers. Port 2 bits 3/4 low at reset
+		// (FE0006 in 3.08J) is not a test pin, it waits for a clocked 16 bit code which starts factory self-tests.
+		void SetTestMode(bool test) override {}
 
 		// Host (IOP) side of the S-command interface, registers 0x16-0x18 at 0x1F402000.
 		void HostWriteSCommand(u8 cmd) override;
@@ -65,7 +68,7 @@ namespace Mecha
 		bool RunUntilSCommandDone(u32 max_cycles) override;
 
 		// Factory test UART (0x0190): bytes typed into its RX side.
-		void UARTReceive(const u8* data, size_t size);
+		void UARTReceive(const u8* data, size_t size) override;
 
 		void DoState(StateStream& s) override;
 

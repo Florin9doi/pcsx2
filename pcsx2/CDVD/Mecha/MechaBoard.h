@@ -140,6 +140,13 @@ namespace Mecha
 		// Resets the board and runs it until the firmware answers S-commands.
 		virtual void Start() = 0;
 
+		// Factory test mode: the test pin is low at reset, the firmware then also answers its test protocol on the
+		// UART (logged as "MechaCon UART:"). Takes effect at the next Reset()/Start().
+		virtual void SetTestMode(bool test) = 0;
+
+		// Bytes typed into the RX side of the factory test UART, the replies are logged a line at a time.
+		virtual void UARTReceive(const u8* data, size_t size) = 0;
+
 		// CPU cycles per second.
 		virtual u32 GetClock() const = 0;
 		virtual void Run(u32 cycles) = 0;
