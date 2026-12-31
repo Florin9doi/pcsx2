@@ -544,8 +544,9 @@ public:
 	FolderMemoryCardAggregator();
 	virtual ~FolderMemoryCardAggregator() = default;
 
-	void Open();
-	void Close();
+	// only_slot >= 0: only this card, the others stay open.
+	void Open(int only_slot = -1);
+	void Close(int only_slot = -1);
 
 	void SetFiltering(const bool enableFiltering);
 

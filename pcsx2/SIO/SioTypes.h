@@ -58,7 +58,15 @@ namespace MemcardCommand
 	static constexpr u8 PS1_READ = 0x52;
 	static constexpr u8 PS1_STATE = 0x53;
 	static constexpr u8 PS1_WRITE = 0x57;
-	static constexpr u8 PS1_POCKETSTATION = 0x58;
+	static constexpr u8 POCKETSTATION_SET_50 = 0x50;
+	static constexpr u8 PS1_POCKETSTATION = 0x58; // PocketStation: get ID
+	static constexpr u8 POCKETSTATION_PREPARE_EXEC = 0x59;
+	static constexpr u8 POCKETSTATION_GET_INFO = 0x5a;
+	static constexpr u8 POCKETSTATION_FUNC_TO_HOST = 0x5b;
+	static constexpr u8 POCKETSTATION_FUNC_FROM_HOST = 0x5c;
+	static constexpr u8 POCKETSTATION_DOWNLOAD = 0x5d;
+	static constexpr u8 POCKETSTATION_COMFLAGS_123 = 0x5e;
+	static constexpr u8 POCKETSTATION_COMFLAGS_0 = 0x5f;
 	static constexpr u8 READ_WRITE_END = 0x81;
 	static constexpr u8 ERASE_BLOCK = 0x82;
 	static constexpr u8 UNKNOWN_BOOT = 0xbf;

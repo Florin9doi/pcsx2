@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "SIO/Memcard/MemoryCardSlots.h"
 
 #include "SIO/Memcard/MemoryCardFolder.h"
 #include "SIO/Sio.h"
@@ -174,8 +175,9 @@ public:
 	void Lock();
 	void Unlock();
 
-	void Open();
-	void Close();
+	// only_slot >= 0: only this card, the others stay open.
+	void Open(int only_slot = -1);
+	void Close(int only_slot = -1);
 
 	s32 IsPresent(uint slot);
 	void GetSizeInfo(uint slot, McdSizeInfo& outways);
@@ -260,22 +262,21 @@ FileMemoryCard::FileMemoryCard()
 
 FileMemoryCard::~FileMemoryCard() = default;
 
-void FileMemoryCard::Open()
+void FileMemoryCard::Open(int only_slot)
 {
 	for (int slot = 0; slot < 8; ++slot)
 	{
+		if (only_slot >= 0 && slot != only_slot)
+			continue;
+
 		m_filenames[slot] = {};
 
 		if (EmuConfig.Mcd[slot].Type != MemoryCardType::File)
 			continue;
 
-		if (FileMcd_IsMultitapSlot(slot))
-		{
-			if (!EmuConfig.Pad.MultitapPort0_Enabled && (FileMcd_GetMtapPort(slot) == 0))
-				continue;
-			if (!EmuConfig.Pad.MultitapPort1_Enabled && (FileMcd_GetMtapPort(slot) == 1))
-				continue;
-		}
+		// Multitap slots without a multitap, a console slot with a Game Studio cartridge.
+		if (!McdSlots::IsCardSlotUsed(slot))
+			continue;
 
 		const std::string fname = EmuConfig.FullpathToMcd(slot);
 
@@ -344,11 +345,11 @@ void FileMemoryCard::Open()
 	}
 }
 
-void FileMemoryCard::Close()
+void FileMemoryCard::Close(int only_slot)
 {
 	for (int slot = 0; slot < 8; ++slot)
 	{
-		if (!m_file[slot])
+		if ((only_slot >= 0 && slot != only_slot) || !m_file[slot])
 			continue;
 
 		// Store checksum
@@ -625,6 +626,20 @@ void FileMcd_EmuClose()
 	Mcd::impl.Close();
 }
 
+// Closes and opens one card after its settings changed, the other cards keep their files and state.
+void FileMcd_ReopenSlot(uint slot)
+{
+	if (!FileMcd_Open)
+		return;
+
+	Console.WriteLn("Reopening memory card %u...", slot);
+	Mcd::implFolder.Close(static_cast<int>(slot));
+	Mcd::impl.Close(static_cast<int>(slot));
+	FileMcd_SetType();
+	Mcd::impl.Open(static_cast<int>(slot));
+	Mcd::implFolder.Open(static_cast<int>(slot));
+}
+
 void FileMcd_CancelEject()
 {
 	AutoEject::ClearAll();
@@ -709,6 +724,9 @@ void FileMcd_Swap()
 s32 FileMcd_IsPresent(uint port, uint slot)
 {
 	const uint combinedSlot = FileMcd_ConvertToSlot(port, slot);
+	if (!McdSlots::IsCardSlotUsed(combinedSlot))
+		return false;
+
 	switch (EmuConfig.Mcd[combinedSlot].Type)
 	{
 		case MemoryCardType::File:

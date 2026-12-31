@@ -3,6 +3,7 @@
 
 #include "SIO/GameStudio/GameStudio.h"
 #include "SIO/GameStudio/GBCart.h"
+#include "SIO/Memcard/MemoryCardSlots.h"
 
 #include "Config.h"
 
@@ -85,18 +86,18 @@ namespace GameStudio
 
 bool GameStudio::IsFlashMode()
 {
-	return EmuConfig.Mcd[0].gameStudioMode == "games-to-go";
+	return McdSlots::GetGameStudioMode() == "games-to-go";
 }
 
 bool GameStudio::IsEnabled()
 {
-	return IsFlashMode() || EmuConfig.Mcd[0].gameStudioMode == "normal";
+	return IsFlashMode() || McdSlots::GetGameStudioMode() == "normal";
 }
 
 void GameStudio::InsertCart()
 {
 	const std::string& path = EmuConfig.Mcd[0].gameStudioFile;
-	const std::string& mode = EmuConfig.Mcd[0].gameStudioMode;
+	const std::string mode(McdSlots::GetGameStudioMode());
 	if (s_state.inserted && s_state.rom_path == path && s_state.mode == mode)
 		return;
 
@@ -338,7 +339,8 @@ void GameStudio::HandleCartCommand(u8 port, const std::vector<u8>& data, std::ve
 
 bool GameStudio::Transfer(u8 port, const std::deque<u8>& in, std::deque<u8>& out)
 {
-	if (!IsEnabled() || in.empty())
+	// With the cartridge set as the device of a slot, the other slot only has its memory card.
+	if (!IsEnabled() || in.empty() || !McdSlots::IsGameStudioPort(port & 1))
 		return false;
 
 	const u8 device = ReverseBits(in.front());

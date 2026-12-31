@@ -5,6 +5,7 @@
 
 #include "SIO/SioTypes.h"
 #include "SIO/Memcard/MemoryCardProtocol.h"
+#include "SIO/Memcard/MemoryCardSlots.h"
 #include "Counters.h"
 
 #include "Host.h"
@@ -66,14 +67,24 @@ bool sioPortAndSlotIsMultitap(u32 port, u32 slot)
 void AutoEject::CountDownTicks()
 {
 	bool reinserted = false;
+	std::string names; // The slots of the cards that came back, when only a few did ("1-A, 2").
+	int count = 0;
 	for (size_t port = 0; port < SIO::PORTS; port++)
 	{
 		for (size_t slot = 0; slot < SIO::SLOTS; slot++)
 		{
 			if (mcds[port][slot].autoEjectTicks > 0)
 			{
-				if (--mcds[port][slot].autoEjectTicks == 0)
-					reinserted |= EmuConfig.Mcd[sioConvertPortAndSlotToPad(port, slot)].Enabled;
+				if (--mcds[port][slot].autoEjectTicks == 0 && EmuConfig.Mcd[sioConvertPortAndSlotToPad(port, slot)].Enabled)
+				{
+					reinserted = true;
+					count++;
+					if (!names.empty())
+						names += ", ";
+					names += std::to_string(port + 1);
+					if (McdSlots::IsMultitapPresent(static_cast<u32>(port)))
+						names += fmt::format("-{}", static_cast<char>('A' + slot));
+				}
 			}
 		}
 	}
@@ -81,7 +92,9 @@ void AutoEject::CountDownTicks()
 	if (reinserted)
 	{
 		Host::AddIconOSDMessage("AutoEjectAllSet", ICON_PF_MEMORY_CARD,
-			TRANSLATE_SV("MemoryCard", "Memory Cards reinserted."), Host::OSD_INFO_DURATION);
+			(count <= 2) ? fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card {} reinserted."), names) :
+						   std::string(TRANSLATE_SV("MemoryCard", "Memory Cards reinserted.")),
+			Host::OSD_INFO_DURATION);
 	}
 }
 
@@ -91,6 +104,7 @@ void AutoEject::Set(size_t port, size_t slot)
 	{
 		mcds[port][slot].autoEjectTicks = 60; // 60 frames is enough.
 		mcds[port][slot].term = Terminator::NOT_READY; // Reset terminator to NOT_READY (0x66), forces the PS2 to recheck the memcard.
+		mcds[port][slot].FLAG = 0x08; // The same for PS1 cards: "directory unread", the card is new.
 	}
 }
 

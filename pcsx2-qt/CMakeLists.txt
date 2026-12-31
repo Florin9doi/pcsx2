@@ -160,6 +160,8 @@ target_sources(pcsx2-qt PRIVATE
 	Settings/MemoryCardCreateDialog.h
 	Settings/MemoryCardCreateDialog.ui
 	Settings/MemoryCardSettingsWidget.cpp
+	Settings/MemoryCardDeviceWidget.cpp
+	Settings/MemoryCardDeviceWidget.h
 	Settings/MemoryCardSettingsWidget.h
 	Settings/MemoryCardSettingsWidget.ui
 	Settings/OSDSettingsWidget.cpp

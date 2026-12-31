@@ -35,6 +35,7 @@
 #include "Recording/InputRecording.h"
 #include "Recording/InputRecordingControls.h"
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "SIO/Memcard/PocketStation.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Sio.h"
 #include "SIO/Sio0.h"
@@ -3236,47 +3237,51 @@ void VMManager::CheckForDEV9ConfigChanges(const Pcsx2Config& old_config)
 
 void VMManager::CheckForMemoryCardConfigChanges(const Pcsx2Config& old_config)
 {
-	bool changed = false;
-
+	// Only the cards whose settings changed are ejected and opened again, the others keep running.
+	bool changed[std::size(EmuConfig.Mcd)] = {};
 	for (size_t i = 0; i < std::size(EmuConfig.Mcd); i++)
 	{
-		if (EmuConfig.Mcd[i] != old_config.Mcd[i])
+		// The multitap setting is stored with slot A, but doesn't change its card.
+		Pcsx2Config::McdOptions mcd = EmuConfig.Mcd[i];
+		mcd.Multitap = old_config.Mcd[i].Multitap;
+		changed[i] = (mcd != old_config.Mcd[i]);
+	}
+
+	// The multitap of a port (card or pad setting) decides whether slots B-D have a card.
+	for (u32 port = 0; port < 2; port++)
+	{
+		if (EmuConfig.Mcd[port].Multitap != old_config.Mcd[port].Multitap ||
+			EmuConfig.Pad.IsMultitapPortEnabled(port) != old_config.Pad.IsMultitapPortEnabled(port))
 		{
-			changed = true;
-			break;
+			for (u32 slot = 1; slot < 4; slot++)
+				changed[FileMcd_ConvertToSlot(port, slot)] = true;
 		}
 	}
 
-	if (!changed)
+	// The old Game Studio setting takes both console slots.
+	if (EmuConfig.Mcd[0].gameStudioMode != old_config.Mcd[0].gameStudioMode)
+		changed[0] = changed[1] = true;
+
+	if (std::none_of(std::begin(changed), std::end(changed), [](bool c) { return c; }))
 		return;
 
 	Console.WriteLn("Updating memory card configuration");
 
-	// force card eject when files change
 	for (u32 port = 0; port < 2; port++)
 	{
 		for (u32 slot = 0; slot < 4; slot++)
 		{
 			const uint index = FileMcd_ConvertToSlot(port, slot);
-			if (EmuConfig.Mcd[index] != old_config.Mcd[index])
-			{
-				Console.WriteLn("Ejecting memory card %u (port %u slot %u) due to source change", index, port, slot);
-				AutoEject::Set(port, slot);
-			}
+			if (!changed[index])
+				continue;
+
+			Console.WriteLn("Ejecting memory card %u (port %u slot %u) due to source change", index, port, slot);
+			AutoEject::Set(port, slot);
+			PocketStation::ResetSlot(port, slot);
+			if (!GSDumpReplayer::IsReplayingDump())
+				FileMcd_ReopenSlot(index);
 		}
 	}
-	// force reindexing, mc folder code is janky
-	std::string sioSerial;
-	{
-		std::unique_lock lock(s_info_mutex);
-		if (const GameDatabaseSchema::GameEntry* game = GameDatabase::findGame(s_disc_serial))
-			sioSerial = game->memcardFiltersAsString();
-		if (sioSerial.empty())
-			sioSerial = s_disc_serial;
-	}
-
-	if (!GSDumpReplayer::IsReplayingDump())
-		FileMcd_Reopen(sioSerial);
 }
 
 void VMManager::CheckForMiscConfigChanges(const Pcsx2Config& old_config)

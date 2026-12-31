@@ -78,6 +78,9 @@
 		<file>icons/black/svg/lock-unlock-fill.svg</file>
 		<file>icons/black/svg/login-box-line.svg</file>
 		<file>icons/black/svg/memcard-line.svg</file>
+		<file>icons/black/svg/gbcart-line.svg</file>
+		<file>icons/black/svg/multitap-line.svg</file>
+		<file>icons/black/svg/pocketstation-line.svg</file>
 		<file>icons/black/svg/mic-line.svg</file>
 		<file>icons/black/svg/minus-line.svg</file>
 		<file>icons/black/svg/mouse-line.svg</file>
@@ -200,6 +203,9 @@
 		<file>icons/white/svg/login-box-line.svg</file>
 		<file>icons/white/svg/magnifier-line.svg</file>
 		<file>icons/white/svg/memcard-line.svg</file>
+		<file>icons/white/svg/gbcart-line.svg</file>
+		<file>icons/white/svg/multitap-line.svg</file>
+		<file>icons/white/svg/pocketstation-line.svg</file>
 		<file>icons/white/svg/mic-line.svg</file>
 		<file>icons/white/svg/minus-line.svg</file>
 		<file>icons/white/svg/mouse-line.svg</file>

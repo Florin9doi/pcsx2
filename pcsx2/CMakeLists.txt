@@ -139,6 +139,8 @@ set(pcsx2Sources
 	SIO/Memcard/MemoryCardFile.cpp
 	SIO/Memcard/MemoryCardFolder.cpp
 	SIO/Memcard/MemoryCardProtocol.cpp
+	SIO/Memcard/MemoryCardSlots.cpp
+	SIO/Memcard/PocketStation.cpp
 	SourceLog.cpp
 	SPR.cpp
 	StateWrapper.cpp
@@ -227,6 +229,8 @@ set(pcsx2Headers
 	SIO/Memcard/MemoryCardFile.h
 	SIO/Memcard/MemoryCardFolder.h
 	SIO/Memcard/MemoryCardProtocol.h
+	SIO/Memcard/MemoryCardSlots.h
+	SIO/Memcard/PocketStation.h
 	SPR.h
 	SupportURLs.h
 	StateWrapper.h

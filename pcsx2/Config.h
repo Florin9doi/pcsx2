@@ -1365,6 +1365,10 @@ struct Pcsx2Config
 		MemoryCardKeySource KeySource;
 		MemoryCardKey Key;
 
+		// What is plugged in, see McdSlots (SIO/Memcard/MemoryCardSlots.h). Multitap is only used for slots 0 and 1.
+		std::string Device;
+		std::string Multitap;
+
 		std::string gameStudioMode;
 		std::string gameStudioFile;
 

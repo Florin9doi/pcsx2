@@ -7,6 +7,7 @@
 #include "Settings/ControllerBindingWidget.h"
 #include "Settings/FireWireDeviceWidget.h"
 #include "Settings/HotkeySettingsWidget.h"
+#include "Settings/MemoryCardDeviceWidget.h"
 
 #include "pcsx2/FireWire/FireWire.h"
 #include "pcsx2/INISettingsInterface.h"
@@ -65,13 +66,22 @@ void ControllerSettingsWindow::setCategory(Category category)
 			m_ui.settingsCategory->setCurrentRow(0);
 			break;
 
-			// TODO: These will need to take multitap into consideration in the future.
 		case Category::FirstControllerSettings:
-			m_ui.settingsCategory->setCurrentRow(1);
+			// The memory card slots come before the controllers.
+			for (int i = 0; i < m_ui.settingsCategory->count(); i++)
+			{
+				const QVariant data(m_ui.settingsCategory->item(i)->data(Qt::UserRole));
+				if (data.metaType().id() == QMetaType::UInt && data.toUInt() == 0)
+				{
+					m_ui.settingsCategory->setCurrentRow(i);
+					break;
+				}
+			}
 			break;
 
 		case Category::HotkeySettings:
-			m_ui.settingsCategory->setCurrentRow(6);
+			if (m_hotkey_settings)
+				m_ui.settingsCategory->setCurrentRow(m_ui.settingsCategory->count() - 1);
 			break;
 
 		default:
@@ -441,6 +451,8 @@ void ControllerSettingsWindow::createWidgets()
 			m_global_settings->addDeviceToList(dev.first, dev.second);
 	}
 
+	createMemoryCardWidgets();
+
 	// load mtap settings
 	const std::array<bool, 2> mtap_enabled = {{getBoolValue("Pad", "MultitapPort1", false), getBoolValue("Pad", "MultitapPort2", false)}};
 
@@ -529,6 +541,77 @@ void ControllerSettingsWindow::createWidgets()
 	m_ui.renameProfile->setEnabled(isEditingProfile());
 	m_ui.deleteProfile->setEnabled(isEditingProfile());
 	m_ui.restoreDefaults->setEnabled(isEditingGlobalSettings());
+
+	updateCategoryListWidth();
+}
+
+void ControllerSettingsWindow::updateCategoryListWidth()
+{
+	// Wide enough for the longest line, so "Memory Card Slot 1-A" doesn't wrap. The .ui file limits it to 200 pixels.
+	QListWidget* list = m_ui.settingsCategory;
+	const QFontMetrics fm(list->font());
+	int text_width = 0;
+	for (int i = 0; i < list->count(); i++)
+	{
+		for (const QString& line : list->item(i)->text().split(QLatin1Char('\n')))
+			text_width = std::max(text_width, fm.horizontalAdvance(line));
+	}
+
+	const int width = text_width + list->iconSize().width() + 24 + list->frameWidth() * 2 +
+					  list->style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+	list->setMinimumWidth(std::max(width, 180));
+	list->setMaximumWidth(std::max(width, 200));
+}
+
+// Ids of the memory card slots in the list: base + port * 5, + 1 + slot for the slots of a multitap.
+static constexpr u32 MEMCARD_ITEM_BASE = 0x1000;
+
+void ControllerSettingsWindow::createMemoryCardWidgets()
+{
+	m_memcard_slots.clear();
+
+	// The memory cards are not part of the input profiles.
+	if (!isEditingGlobalSettings())
+		return;
+
+	for (u32 port = 0; port < 2; port++)
+	{
+		const bool has_multitap = (MemoryCardDeviceWidget::ReadMultitap(port) != McdSlots::Device::None);
+		for (s32 slot = -1; slot < (has_multitap ? 4 : 0); slot++)
+		{
+			MemoryCardDeviceWidget* widget = new MemoryCardDeviceWidget(m_ui.settingsContainer, this, port, slot);
+			m_ui.settingsContainer->addWidget(widget);
+			m_memcard_slots.push_back(widget);
+
+			QListWidgetItem* item = new QListWidgetItem();
+			item->setText(QStringLiteral("%1\n%2").arg(widget->getTitle()).arg(widget->getDeviceName()));
+			item->setIcon(widget->getIcon());
+			item->setData(Qt::UserRole, QVariant(MEMCARD_ITEM_BASE + port * 5 + static_cast<u32>(slot + 1)));
+			m_ui.settingsCategory->addItem(item);
+
+			connect(widget, &MemoryCardDeviceWidget::descriptionChanged, this, [this, item, widget]() {
+				item->setText(QStringLiteral("%1\n%2").arg(widget->getTitle()).arg(widget->getDeviceName()));
+				item->setIcon(widget->getIcon());
+				updateCategoryListWidth();
+			});
+		}
+	}
+}
+
+void ControllerSettingsWindow::onMemoryCardMultitapChanged(u32 port)
+{
+	createWidgets();
+
+	// stay on the same page
+	for (int i = 0; i < m_ui.settingsCategory->count(); i++)
+	{
+		const QVariant data(m_ui.settingsCategory->item(i)->data(Qt::UserRole));
+		if (data.metaType().id() == QMetaType::UInt && data.toUInt() == (MEMCARD_ITEM_BASE + port * 5))
+		{
+			m_ui.settingsCategory->setCurrentRow(i);
+			break;
+		}
+	}
 }
 
 void ControllerSettingsWindow::onUSBHubChanged(u32 port)

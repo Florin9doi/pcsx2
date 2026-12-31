@@ -2304,18 +2304,22 @@ FolderMemoryCardAggregator::FolderMemoryCardAggregator()
 	}
 }
 
-void FolderMemoryCardAggregator::Open()
+void FolderMemoryCardAggregator::Open(int only_slot)
 {
 	for (int i = 0; i < TotalCardSlots; ++i)
 	{
+		if (only_slot >= 0 && i != only_slot)
+			continue;
 		m_cards[i].Open(m_enableFiltering, m_lastKnownFilter);
 	}
 }
 
-void FolderMemoryCardAggregator::Close()
+void FolderMemoryCardAggregator::Close(int only_slot)
 {
 	for (int i = 0; i < TotalCardSlots; ++i)
 	{
+		if (only_slot >= 0 && i != only_slot)
+			continue;
 		m_cards[i].Close();
 	}
 }

@@ -5,6 +5,7 @@
 #include "StateWrapper.h"
 
 #include "SIO/Multitap/MultitapProtocol.h"
+#include "SIO/Memcard/MemoryCardSlots.h"
 
 #include "SIO/Sio2.h"
 #include "SIO/SioTypes.h"
@@ -18,7 +19,8 @@ void MultitapProtocol::SupportCheck()
 {
 	MT_LOG.WriteLn("%s", __FUNCTION__);
 
-	if (EmuConfig.Pad.IsMultitapPortEnabled(g_Sio2.port))
+	// One multitap for the pads and the memory cards, whichever setting has it (see McdSlots::IsMultitapPresent).
+	if (McdSlots::IsMultitapPresent(g_Sio2.port))
 	{
 		g_Sio2FifoOut.push_back(0xff);
 		g_Sio2FifoOut.push_back(0x80);
@@ -42,7 +44,7 @@ void MultitapProtocol::Select(MultitapMode mode)
 {
 	MT_LOG.WriteLn("%s", __FUNCTION__);
 	
-	if (EmuConfig.Pad.IsMultitapPortEnabled(g_Sio2.port))
+	if (McdSlots::IsMultitapPresent(g_Sio2.port))
 	{
 		const u8 newSlot = g_Sio2FifoIn.front();
 		g_Sio2FifoIn.pop_front();

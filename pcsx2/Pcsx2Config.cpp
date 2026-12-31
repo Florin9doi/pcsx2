@@ -688,7 +688,8 @@ const char* Pcsx2Config::McdOptions::KeyNames[(size_t)MemoryCardKey::MaxCount + 
 
 bool Pcsx2Config::McdOptions::operator==(const McdOptions& right) const
 {
-	return OpEqu(Filename) && OpEqu(Enabled) && OpEqu(Type) && OpEqu(KeySource) && OpEqu(Key);
+	return OpEqu(Filename) && OpEqu(Enabled) && OpEqu(Type) && OpEqu(KeySource) && OpEqu(Key) && OpEqu(Device) &&
+		   OpEqu(Multitap);
 }
 
 bool Pcsx2Config::McdOptions::operator!=(const McdOptions& right) const
@@ -2262,6 +2263,10 @@ void Pcsx2Config::LoadSaveMemcards(SettingsWrapper& wrap)
 			Mcd[slot].KeySource, McdOptions::KeySourceNames, Mcd[slot].KeySource);
 		wrap.EnumEntry("MemoryCards", StringUtil::StdStringFromFormat("Slot%u_Key", slot + 1).c_str(),
 			Mcd[slot].Key, McdOptions::KeyNames, Mcd[slot].Key);
+		wrap.Entry("MemoryCards", StringUtil::StdStringFromFormat("Slot%u_Device", slot + 1).c_str(),
+			Mcd[slot].Device, Mcd[slot].Device);
+		wrap.Entry("MemoryCards", StringUtil::StdStringFromFormat("Slot%u_Multitap", slot + 1).c_str(),
+			Mcd[slot].Multitap, Mcd[slot].Multitap);
 	}
 
 	for (uint slot = 2; slot < 8; ++slot)
@@ -2273,6 +2278,8 @@ void Pcsx2Config::LoadSaveMemcards(SettingsWrapper& wrap)
 			Mcd[slot].Enabled, Mcd[slot].Enabled);
 		wrap.Entry("MemoryCards", StringUtil::StdStringFromFormat("Multitap%u_Slot%u_Filename", mtport, mtslot).c_str(),
 			Mcd[slot].Filename, Mcd[slot].Filename);
+		wrap.Entry("MemoryCards", StringUtil::StdStringFromFormat("Multitap%u_Slot%u_Device", mtport, mtslot).c_str(),
+			Mcd[slot].Device, Mcd[slot].Device);
 	}
 
 	wrap.Entry("MemoryCards", "GameStudioMode", Mcd[0].gameStudioMode, Mcd[0].gameStudioMode);

@@ -7,6 +7,8 @@
 #include "Recording/InputRecording.h"
 #include "SIO/GameStudio/GameStudio.h"
 #include "SIO/Memcard/MemoryCardProtocol.h"
+#include "SIO/Memcard/MemoryCardSlots.h"
+#include "SIO/Memcard/PocketStation.h"
 #include "SIO/Multitap/MultitapProtocol.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
@@ -97,12 +99,14 @@ bool Sio2::Initialize()
 
 	mcd = &mcds[0][0];
 	GameStudio::Reset();
+	PocketStation::Reset();
 	return true;
 }
 
 bool Sio2::Shutdown()
 {
 	GameStudio::Reset();
+	PocketStation::Reset();
 	return true;
 }
 
@@ -231,8 +235,9 @@ void Sio2::Pad()
 
 void Sio2::Multitap()
 {
-	const bool multitapEnabled = EmuConfig.Pad.IsMultitapPortEnabled(this->port);
 	const u8 commandByte = g_Sio2FifoIn.empty() ? 0xff : g_Sio2FifoIn.front();
+	// One multitap for the pads and the memory cards, see MultitapProtocol.cpp.
+	const bool multitapEnabled = McdSlots::IsMultitapPresent(this->port);
 	const u8 selectByte = g_Sio2FifoIn.size() > 1 ? g_Sio2FifoIn[1] : 0xff;
 	if (this->port == 1 && ShouldLogPython1Sio2Port2())
 		DevCon.WriteLn("Python1 SIO2: port2 multitap cmd=0x%02x arg=0x%02x enabled=%u current_mc_slot=%u",
@@ -331,7 +336,9 @@ void Sio2::Memcard()
 	const u8 commandByte = g_Sio2FifoIn.empty() ? 0xff : g_Sio2FifoIn.front();
 	const u32 python1_p1io_latch = this->port == 1 ? FireWire::Devices::GetKonamiPython1P1IOLatchByte() : 0;
 	const bool python1_memcard = this->port == 1 && IsPython1P1IOSerialMode();
-	const u8 memcard_slot = python1_memcard ? static_cast<u8>(FireWire::Devices::GetKonamiPython1P1IOMemcardSlot()) : mtap.GetMemcardSlot();
+	// Without a PS2 multitap only slot A can be reached. Slots B-D without a card multitap setting have no card.
+	const u8 mtap_memcard_slot = McdSlots::IsMultitapPresent(this->port) ? mtap.GetMemcardSlot() : 0;
+	const u8 memcard_slot = python1_memcard ? static_cast<u8>(FireWire::Devices::GetKonamiPython1P1IOMemcardSlot()) : mtap_memcard_slot;
 	const bool python1_unimplemented_reader = python1_memcard && memcard_slot != 0;
 	if (this->port == 1 && ShouldLogPython1Sio2Port2())
 		DevCon.WriteLn("Python1 SIO2: port2 memcard cmd=0x%02x mtap_slot=%u selected_slot=%u p1io_latch=0x%02x present=%u",
@@ -369,12 +376,31 @@ void Sio2::Memcard()
 		return;
 	}
 
+	// Only a PocketStation answers its own commands, a PS1 or PS2 card doesn't react to them.
+	if (PocketStation::IsCommand(commandByte) && !McdSlots::IsPocketStation(port, memcard_slot))
+	{
+		SetCmdStat(CmdStat::DISCONNECTED);
+		g_Sio2FifoOut.push_back(0xff);
+
+		while (!g_Sio2FifoIn.empty())
+		{
+			g_Sio2FifoIn.pop_front();
+			g_Sio2FifoOut.push_back(0xff);
+		}
+
+		return;
+	}
+
 	SetCmdStat(mcd->IsPresent() ? CmdStat::CONNECTED : CmdStat::DISCONNECTED);
 
 	g_Sio2FifoIn.pop_front();
 	const u8 responseByte = mcd->IsPresent() ? 0x00 : 0xff;
 	g_Sio2FifoOut.push_back(responseByte);
-	g_Sio2FifoOut.push_back(responseByte);
+	// A PS1 card answers its commands with the FLAG byte, like on SIO0. mcman only reads the card again when bit 3
+	// (new card) is set, otherwise it keeps what it read before, also after the card was swapped.
+	const bool ps1Command = (commandByte == MemcardCommand::PS1_READ || commandByte == MemcardCommand::PS1_STATE ||
+							 commandByte == MemcardCommand::PS1_WRITE);
+	g_Sio2FifoOut.push_back((ps1Command && mcd->IsPresent()) ? mcd->FLAG : responseByte);
 	u8 ps1Input = 0;
 	u8 ps1Output = 0;
 
@@ -442,17 +468,16 @@ void Sio2::Memcard()
 			}
 
 			break;
+		case MemcardCommand::POCKETSTATION_SET_50:
 		case MemcardCommand::PS1_POCKETSTATION:
-			g_MemoryCardProtocol.ResetPS1State();
-
-			while (!g_Sio2FifoIn.empty())
-			{
-				ps1Input = g_Sio2FifoIn.front();
-				ps1Output = g_MemoryCardProtocol.PS1Pocketstation(ps1Input);
-				g_Sio2FifoIn.pop_front();
-				g_Sio2FifoOut.push_back(ps1Output);
-			}
-
+		case MemcardCommand::POCKETSTATION_PREPARE_EXEC:
+		case MemcardCommand::POCKETSTATION_GET_INFO:
+		case MemcardCommand::POCKETSTATION_FUNC_TO_HOST:
+		case MemcardCommand::POCKETSTATION_FUNC_FROM_HOST:
+		case MemcardCommand::POCKETSTATION_DOWNLOAD:
+		case MemcardCommand::POCKETSTATION_COMFLAGS_123:
+		case MemcardCommand::POCKETSTATION_COMFLAGS_0:
+			PocketStation::Command(port, memcard_slot, commandByte, g_Sio2FifoIn, g_Sio2FifoOut);
 			break;
 		case MemcardCommand::READ_WRITE_END:
 			g_MemoryCardProtocol.ReadWriteEnd();

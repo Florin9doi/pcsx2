@@ -21,6 +21,7 @@ class ControllerBindingWidget;
 class HotkeySettingsWidget;
 class USBDeviceWidget;
 class FireWireDeviceWidget;
+class MemoryCardDeviceWidget;
 
 class SettingsInterface;
 
@@ -73,6 +74,7 @@ Q_SIGNALS:
 
 public Q_SLOTS:
 	void setCategory(Category category);
+	void onMemoryCardMultitapChanged(u32 port);
 
 private Q_SLOTS:
 	void onCategoryCurrentRowChanged(int row);
@@ -94,6 +96,8 @@ private Q_SLOTS:
 
 private:
 	void refreshProfileList();
+	void createMemoryCardWidgets();
+	void updateCategoryListWidth();
 	void switchProfile(const QString& name);
 
 	Ui::ControllerSettingsWindow m_ui;
@@ -102,6 +106,7 @@ private:
 	std::array<ControllerBindingWidget*, MAX_PORTS> m_port_bindings{};
 	std::array<USBDeviceWidget*, USB::NUM_PORTS> m_usb_bindings{};
 	std::array<FireWireDeviceWidget*, FireWire::NUM_DEVS> m_firewire_binding{};
+	QList<MemoryCardDeviceWidget*> m_memcard_slots;
 	HotkeySettingsWidget* m_hotkey_settings = nullptr;
 
 	QList<QPair<QString, QString>> m_device_list;
