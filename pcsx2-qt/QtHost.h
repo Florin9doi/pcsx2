@@ -119,6 +119,7 @@ Q_SIGNALS:
 	void onResizeRenderWindowRequested(qint32 width, qint32 height);
 	void onReleaseRenderWindowRequested();
 	void onMouseModeRequested(bool relative_mode, bool hide_cursor);
+	void onInputReleasedChanged(bool released);
 	void onMouseLockRequested(bool state);
 	void onFullscreenUIStateChange(bool running);
 
@@ -285,6 +286,9 @@ namespace QtHost
 	/// VM state, safe to access on UI thread.
 	bool IsVMValid();
 	bool IsVMPaused();
+
+	/// Gives the mouse back to the host or captures it again. CPU thread only.
+	void SetInputReleased(bool released);
 
 	/// Accessors for game information.
 	const QString& GetCurrentGameTitle();

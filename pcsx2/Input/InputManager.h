@@ -315,6 +315,17 @@ namespace InputManager
 	/// Updates relative pointer position. Can call from the UI thread, use when host supports relative coordinate reporting.
 	void UpdatePointerRelativeDelta(u32 index, InputPointerAxis axis, float d, bool raw_input = false);
 
+	/// Gives the mouse back to the host (or takes it again): while released, pointer movement and buttons don't
+	/// reach the emulated devices and the host doesn't use relative mouse mode. CPU thread only.
+	void SetInputReleased(bool released);
+
+	/// Returns true while the mouse is released. Can call from any thread.
+	bool IsInputReleased();
+
+	/// Number of host keyboard key presses so far. A hotkey made of modifiers only compares it between its press and
+	/// release, to ignore the combinations which use the modifiers with another key.
+	u32 GetKeyboardPressCount();
+
 	/// Returns true if a host pointer button is currently held.
 	bool IsPointerButtonPressed(u32 index, u32 button_index);
 

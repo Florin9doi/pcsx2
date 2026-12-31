@@ -504,6 +504,19 @@ void DisplaySurface::handleKeyInputEvent(QEvent* event)
 	}
 }
 
+bool DisplaySurface::captureReleasedInput(QEvent* event)
+{
+	// A click on the game takes the released mouse again, the guest doesn't get it.
+	if (event->type() != QEvent::MouseButtonPress || !InputManager::IsInputReleased() || !QtHost::IsVMValid() ||
+		QtHost::IsVMPaused() || ImGuiManager::WantsMouseInput())
+	{
+		return false;
+	}
+
+	Host::RunOnCPUThread([]() { QtHost::SetInputReleased(false); });
+	return true;
+}
+
 void DisplaySurface::releaseAllKeys()
 {
 	m_keys_pressed_with_modifiers.clear();
@@ -621,6 +634,9 @@ bool DisplaySurface::event(QEvent* event)
 		case QEvent::MouseButtonDblClick:
 		case QEvent::MouseButtonRelease:
 		{
+			if (captureReleasedInput(event))
+				return true;
+
 			if (const u32 button_mask = static_cast<u32>(static_cast<const QMouseEvent*>(event)->button()))
 			{
 				Host::RunOnCPUThread([button_index = std::countr_zero(button_mask),
@@ -740,6 +756,9 @@ bool DisplaySurface::eventFilter(QObject* object, QEvent* event)
 		case QEvent::MouseButtonDblClick:
 		case QEvent::MouseButtonRelease:
 		{
+			if (captureReleasedInput(event))
+				return true;
+
 			if (const u32 button_mask = static_cast<u32>(static_cast<const QMouseEvent*>(event)->button()))
 			{
 				Host::RunOnCPUThread([button_index = std::countr_zero(button_mask),

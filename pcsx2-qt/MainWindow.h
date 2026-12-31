@@ -158,6 +158,7 @@ private Q_SLOTS:
 	std::optional<WindowInfo> acquireRenderWindow(bool recreate_window, bool fullscreen, bool render_to_main, bool surfaceless);
 	void displayResizeRequested(qint32 width, qint32 height);
 	void mouseModeRequested(bool relative_mode, bool hide_cursor);
+	void inputReleasedChanged(bool released);
 	void mouseLockRequested(bool state);
 	void releaseRenderWindow();
 	void setupMouseMoveHandler();
@@ -354,6 +355,7 @@ private:
 	bool m_status_volume_slider_applied = false;
 	bool m_display_is_exclusive_fullscreen = false;
 	bool m_relative_mouse_mode = false;
+	bool m_input_released = false;
 	bool m_hide_mouse_cursor = false;
 	bool m_was_paused_on_surface_loss = false;
 	bool m_was_disc_change_request = false;

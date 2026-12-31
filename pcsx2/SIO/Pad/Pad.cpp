@@ -226,6 +226,7 @@ void Pad::SetDefaultHotkeyConfig(SettingsInterface& si)
 
 	// PCSX2 Controller Settings - Hotkeys - General
 	si.SetStringValue("Hotkeys", "ToggleFullscreen", "Keyboard/Alt & Keyboard/Return");
+	si.SetStringValue("Hotkeys", "ToggleMouseCapture", "Keyboard/Control & Keyboard/Shift");
 
 	// PCSX2 Controller Settings - Hotkeys - Graphics
 	si.SetStringValue("Hotkeys", "CycleAspectRatio", "Keyboard/F6");

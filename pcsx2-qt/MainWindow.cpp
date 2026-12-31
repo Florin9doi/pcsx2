@@ -646,6 +646,7 @@ void MainWindow::connectVMThreadSignals(EmuThread* thread)
 	connect(thread, &EmuThread::onReleaseRenderWindowRequested, this, &MainWindow::releaseRenderWindow, Qt::BlockingQueuedConnection);
 	connect(thread, &EmuThread::onResizeRenderWindowRequested, this, &MainWindow::displayResizeRequested);
 	connect(thread, &EmuThread::onMouseModeRequested, this, &MainWindow::mouseModeRequested);
+	connect(thread, &EmuThread::onInputReleasedChanged, this, &MainWindow::inputReleasedChanged);
 	connect(thread, &EmuThread::onMouseLockRequested, this, &MainWindow::mouseLockRequested);
 	connect(thread, &EmuThread::onFullscreenUIStateChange, this, &MainWindow::onFullscreenUIStateChange);
 	connect(thread, &EmuThread::onVMStarting, this, &MainWindow::onVMStarting);
@@ -1385,7 +1386,7 @@ bool MainWindow::isRenderingToMain() const
 bool MainWindow::shouldHideMouseCursor() const
 {
 	return ((isRenderingFullscreen() && Host::GetBoolSettingValue("UI", "HideMouseCursor", false)) ||
-			m_relative_mouse_mode || m_hide_mouse_cursor);
+			(!m_input_released && (m_relative_mouse_mode || m_hide_mouse_cursor)));
 }
 
 bool MainWindow::shouldHideMainWindow() const
@@ -3111,6 +3112,16 @@ void MainWindow::mouseModeRequested(bool relative_mode, bool hide_cursor)
 		updateDisplayWidgetCursor();
 }
 
+void MainWindow::inputReleasedChanged(bool released)
+{
+	if (m_input_released == released)
+		return;
+
+	m_input_released = released;
+	if (m_display_surface && !s_vm_paused)
+		updateDisplayWidgetCursor();
+}
+
 void MainWindow::mouseLockRequested(bool state)
 {
 #ifdef __linux__ // Mouse locking is only supported on X11
@@ -3196,7 +3207,7 @@ void MainWindow::destroyDisplayWidget(bool show_game_list)
 void MainWindow::updateDisplayWidgetCursor()
 {
 	pxAssertRel(m_display_surface, "Should have a display widget");
-	m_display_surface->updateRelativeMode(s_vm_valid && !s_vm_paused && m_relative_mouse_mode);
+	m_display_surface->updateRelativeMode(s_vm_valid && !s_vm_paused && m_relative_mouse_mode && !m_input_released);
 	m_display_surface->updateCursor(s_vm_valid && !s_vm_paused && shouldHideMouseCursor());
 }
 

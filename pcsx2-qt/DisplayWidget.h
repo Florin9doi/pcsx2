@@ -47,6 +47,7 @@ protected:
 	void handleCloseEvent(QCloseEvent* event);
 	void handleKeyInputEvent(QEvent* event);
 	void releaseAllKeys();
+	bool captureReleasedInput(QEvent* event);
 	bool event(QEvent* event) override;
 	bool eventFilter(QObject* object, QEvent* event) override;
 

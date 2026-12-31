@@ -190,6 +190,8 @@ using KeyboardEventCallback = std::function<void(InputBindingKey key, float valu
 static std::vector<KeyboardEventCallback> s_keyboard_event_callbacks;
 static std::vector<InputBindingKey> s_keyboard_device_keys_down; // keys held on the emulated keyboards
 static std::vector<std::pair<u32, PointerMoveCallback>> s_pointer_move_callbacks;
+static std::atomic_bool s_input_released{false};
+static u32 s_keyboard_press_count = 0;
 
 // ------------------------------------------------------------------------
 // Binding Parsing
@@ -1130,6 +1132,9 @@ bool InputManager::InvokeEvents(InputBindingKey key, float value, GenericInputBi
 
 	// If imgui ate the event, don't fire our handlers.
 	const bool skip_button_handlers = PreprocessEvent(key, value, generic_key, axis_neg_key, axis_pos_key);
+	if (key.source_type == InputSourceType::Pointer && s_input_released.load(std::memory_order_relaxed))
+		return false;
+
 	return ProcessEvent(key, value, skip_button_handlers);
 }
 
@@ -1337,6 +1342,9 @@ bool InputManager::PreprocessEvent(InputBindingKey key, float value, GenericInpu
 	// does imgui want the event?
 	if (key.source_type == InputSourceType::Keyboard)
 	{
+		if (value > 0.0f)
+			s_keyboard_press_count++;
+
 		if (ImGuiManager::ProcessHostKeyEvent(key, value))
 			return true;
 
@@ -1414,6 +1422,10 @@ void InputManager::GenerateRelativeMouseEvents()
 
 			if (axis <= static_cast<u32>(InputPointerAxis::Y))
 			{
+				// While the mouse is released the movement only goes to imgui.
+				if (s_input_released.load(std::memory_order_relaxed))
+					continue;
+
 				s_pointer_pos[axis] += delta * s_pointer_axis_speed[axis];
 				value = std::clamp(s_pointer_pos[axis], -1.0f, 1.0f);
 				s_pointer_pos[axis] -= value;
@@ -1429,6 +1441,9 @@ void InputManager::GenerateRelativeMouseEvents()
 			{
 				// ImGui can consume mouse wheel events when the mouse is over a UI element.
 				if (delta != 0.0f && ImGuiManager::ProcessPointerAxisEvent(key, delta))
+					continue;
+
+				if (s_input_released.load(std::memory_order_relaxed))
 					continue;
 
 				value = std::clamp(delta, -1.0f, 1.0f);
@@ -1451,6 +1466,41 @@ void InputManager::GenerateRelativeMouseEvents()
 			}
 		}
 	}
+}
+
+void InputManager::SetInputReleased(bool released)
+{
+	if (s_input_released.exchange(released) == released)
+		return;
+
+	if (!released)
+		return;
+
+	// Let go of everything the mouse holds in the emulated devices.
+	for (u32 device = 0; device < MAX_POINTER_DEVICES; device++)
+	{
+		ClearBindStateFromSource(MakePointerButtonKey(device, 0));
+		for (u32 axis = 0; axis < static_cast<u32>(static_cast<u8>(InputPointerAxis::Count)); axis++)
+		{
+			PointerAxisState& state = s_pointer_state[device][axis];
+			if (state.last_value != 0.0f)
+			{
+				state.last_value = 0.0f;
+				ProcessEvent(MakePointerAxisKey(device, static_cast<InputPointerAxis>(axis)), 0.0f, false);
+			}
+		}
+	}
+	s_pointer_pos = {};
+}
+
+bool InputManager::IsInputReleased()
+{
+	return s_input_released.load(std::memory_order_relaxed);
+}
+
+u32 InputManager::GetKeyboardPressCount()
+{
+	return s_keyboard_press_count;
 }
 
 std::pair<float, float> InputManager::GetPointerAbsolutePosition(u32 index)
