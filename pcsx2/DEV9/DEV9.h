@@ -179,6 +179,7 @@ extern int ThreadRun;
 #define		SPD_IF_UDMA			(1 << 0)
 #define		SPD_IF_READ			(1 << 1)
 #define		SPD_IF_ATA_DMAEN	(1 << 2) //Allow HDD<->SPEED DMA, auto cleared on trasfer end
+#define		SPD_IF_UNK_DMA		(3 << 4) //Unknown, set by Sony's PS2 Linux ATA module with every DMA transfer
 #define		SPD_IF_HDD_RESET	(1 << 6) //HDD Hard Reset, 0=act.low/1=inact.high.
 #define		SPD_IF_ATA_RESET	(1 << 7) //Reset ATA Interface
 

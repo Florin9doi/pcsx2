@@ -765,10 +765,12 @@ void SpeedWrite(u32 addr, u16 value, int width)
 			//else
 			//	DEV9_LOG("DEV9: IF_CTRL Wait for ATA register read Disabled");
 
-			if (value & (1 << 4))
-				Console.Error("DEV9: IF_CTRL Unknown Bit 4 Set");
-			if (value & (1 << 5))
-				Console.Error("DEV9: IF_CTRL Unknown Bit 5 Set");
+			/* Bits 4 and 5 (SPD_IF_UNK_DMA) are not documented. Sony's ATA module for PS2 Linux sets both whenever it
+			 * prepares a DMA transfer (0x7C write, 0x7E read), the ATA driver of the ps2sdk uses 0x4C/0x4E instead.
+			 * They are kept so that reads return them, our DMA transfers work the same either way.
+			 */
+			//if (value & SPD_IF_UNK_DMA)
+			//	DEV9_LOG("DEV9: IF_CTRL Unknown DMA bits %x Set", value & SPD_IF_UNK_DMA);
 
 			if ((value & SPD_IF_HDD_RESET) == 0) //Maybe?
 			{
