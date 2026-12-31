@@ -64,6 +64,13 @@ struct InputBinding
 	u8 num_keys = 0;
 	u8 full_mask = 0;
 	u8 current_mask = 0;
+	u8 flags = 0;
+};
+
+enum InputBindingFlags : u8
+{
+	BINDING_FLAG_HOTKEY = 1, // off for keyboard keys while an emulated keyboard has them
+	BINDING_FLAG_ALWAYS_ACTIVE = 2,
 };
 
 struct PadVibrationBinding
@@ -102,7 +109,8 @@ namespace InputManager
 	static std::shared_ptr<InputBinding> AddBinding(const std::string_view binding, const InputEventHandler& handler);
 	// Will also apply SDL2-SDL3 migrations and update the provided section & key
 	static void AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
-		InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile);
+		InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile,
+		u8 flags = 0);
 	static bool ParseBindingAndGetSource(const std::string_view binding, InputBindingKey* key, InputSource** source);
 
 	static bool IsAxisHandler(const InputEventHandler& handler);
@@ -612,7 +620,8 @@ std::shared_ptr<InputBinding> InputManager::AddBinding(const std::string_view bi
 }
 
 void InputManager::AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
-	InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile)
+	InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile,
+	u8 flags)
 {
 	std::vector<std::shared_ptr<InputBinding>> ibindings;
 
@@ -624,6 +633,8 @@ void InputManager::AddBindings(const std::vector<std::string>& bindings, const I
 
 		if (ibinding)
 		{
+			ibinding->flags = flags;
+
 			// Check for SDL2-3 migrations
 			for (u32 i = 0; i < ibinding->num_keys; i++)
 			{
@@ -877,7 +888,10 @@ void InputManager::AddHotkeyBindings(SettingsInterface& si, bool is_profile)
 			if (bindings.empty())
 				continue;
 
-			AddBindings(bindings, InputButtonEventHandler{hotkey->handler}, InputBindingInfo::Type::Button, si, "Hotkeys", hotkey->name, is_profile);
+			const u8 flags = BINDING_FLAG_HOTKEY |
+				((std::strcmp(hotkey->name, RELEASE_INPUT_HOTKEY) == 0) ? BINDING_FLAG_ALWAYS_ACTIVE : 0);
+			AddBindings(bindings, InputButtonEventHandler{hotkey->handler}, InputBindingInfo::Type::Button, si, "Hotkeys",
+				hotkey->name, is_profile, flags);
 		}
 	}
 }
@@ -1154,11 +1168,17 @@ bool InputManager::ProcessEvent(InputBindingKey key, float value, bool skip_butt
 	if (range.first == s_binding_map.end())
 		return false;
 
+	// While an emulated keyboard has the keys, the keyboard doesn't trigger hotkeys: they would fire while typing.
+	const bool keyboard_captured = (key.source_type == InputSourceType::Keyboard && !s_keyboard_event_callbacks.empty() &&
+									!s_input_released.load(std::memory_order_relaxed));
+
 	// Now we can actually fire/activate bindings.
 	u32 min_num_keys = 0;
 	for (auto it = range.first; it != range.second; ++it)
 	{
 		InputBinding* binding = it->second.get();
+		if (keyboard_captured && (binding->flags & (BINDING_FLAG_HOTKEY | BINDING_FLAG_ALWAYS_ACTIVE)) == BINDING_FLAG_HOTKEY)
+			continue;
 
 		// find the key which matches us
 		for (u32 i = 0; i < binding->num_keys; i++)
@@ -1348,14 +1368,18 @@ bool InputManager::PreprocessEvent(InputBindingKey key, float value, GenericInpu
 		if (ImGuiManager::ProcessHostKeyEvent(key, value))
 			return true;
 
+		// While released the keys only go to the hotkeys. A release still reaches the keyboard if it holds the key.
 		const auto it = std::find(s_keyboard_device_keys_down.begin(), s_keyboard_device_keys_down.end(), key);
-		if (value > 0.0f && it == s_keyboard_device_keys_down.end())
-			s_keyboard_device_keys_down.push_back(key);
-		else if (value <= 0.0f && it != s_keyboard_device_keys_down.end())
-			s_keyboard_device_keys_down.erase(it);
+		if (!s_input_released.load(std::memory_order_relaxed) || (value <= 0.0f && it != s_keyboard_device_keys_down.end()))
+		{
+			if (value > 0.0f && it == s_keyboard_device_keys_down.end())
+				s_keyboard_device_keys_down.push_back(key);
+			else if (value <= 0.0f && it != s_keyboard_device_keys_down.end())
+				s_keyboard_device_keys_down.erase(it);
 
-		for (const KeyboardEventCallback& kbc : s_keyboard_event_callbacks)
-			kbc(key, value);
+			for (const KeyboardEventCallback& kbc : s_keyboard_event_callbacks)
+				kbc(key, value);
+		}
 	}
 	else if (key.source_type == InputSourceType::Pointer && key.source_subtype == InputSubclass::PointerButton)
 	{
@@ -1476,7 +1500,8 @@ void InputManager::SetInputReleased(bool released)
 	if (!released)
 		return;
 
-	// Let go of everything the mouse holds in the emulated devices.
+	// Let go of everything the mouse and keyboard hold in the emulated devices.
+	ReleaseKeyboardDeviceKeys();
 	for (u32 device = 0; device < MAX_POINTER_DEVICES; device++)
 	{
 		ClearBindStateFromSource(MakePointerButtonKey(device, 0));
@@ -1496,6 +1521,11 @@ void InputManager::SetInputReleased(bool released)
 bool InputManager::IsInputReleased()
 {
 	return s_input_released.load(std::memory_order_relaxed);
+}
+
+bool InputManager::HasEmulatedKeyboard()
+{
+	return !s_keyboard_event_callbacks.empty();
 }
 
 u32 InputManager::GetKeyboardPressCount()

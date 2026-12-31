@@ -2082,8 +2082,8 @@ std::unique_ptr<ProgressCallback> Host::CreateHostProgressCallback()
 //////////////////////////////////////////////////////////////////////////
 
 BEGIN_HOTKEY_LIST(g_host_hotkeys)
-DEFINE_HOTKEY("ToggleMouseCapture", TRANSLATE_NOOP("Hotkeys", "Navigation"),
-	TRANSLATE_NOOP("Hotkeys", "Release/Capture Mouse"), [](s32 pressed) {
+DEFINE_HOTKEY(InputManager::RELEASE_INPUT_HOTKEY, TRANSLATE_NOOP("Hotkeys", "Navigation"),
+	TRANSLATE_NOOP("Hotkeys", "Release/Capture Mouse and Keyboard"), [](s32 pressed) {
 		// Toggles when the keys are let go, unless another key was pressed meanwhile: the default is Ctrl+Shift,
 		// which the guest also uses with other keys.
 		static u32 s_press_count = 0;
@@ -2104,7 +2104,9 @@ void QtHost::SetInputReleased(bool released)
 	if (released)
 	{
 		Host::AddIconOSDMessage("InputReleased", ICON_FA_COMPUTER_MOUSE,
-			TRANSLATE_STR("QtHost", "Mouse released. Click the game or press the hotkey again to capture it."),
+			InputManager::HasEmulatedKeyboard() ?
+				TRANSLATE_STR("QtHost", "Mouse and keyboard released, hotkeys work. Click the game or press the hotkey again to capture them.") :
+				TRANSLATE_STR("QtHost", "Mouse released. Click the game or press the hotkey again to capture it."),
 			Host::OSD_INFO_DURATION);
 	}
 	else

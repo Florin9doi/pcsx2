@@ -171,6 +171,9 @@ namespace InputManager
 	static constexpr u32 MAX_POINTER_DEVICES = 1;
 	static constexpr u32 MAX_POINTER_BUTTONS = 3;
 
+	/// The hotkey which releases the mouse and keyboard. It stays active while an emulated keyboard gets the keys.
+	static constexpr const char* RELEASE_INPUT_HOTKEY = "ToggleMouseCapture";
+
 	/// Maximum number of software cursors. After the ones of the mice there is one for each USB port and controller port,
 	/// for devices with positioning data from the controller instead of a mouse.
 	static constexpr u32 FIRST_PAD_SOFTWARE_CURSOR = MAX_POINTER_DEVICES + Pcsx2Config::USBOptions::NUM_PORTS;
@@ -315,9 +318,13 @@ namespace InputManager
 	/// Updates relative pointer position. Can call from the UI thread, use when host supports relative coordinate reporting.
 	void UpdatePointerRelativeDelta(u32 index, InputPointerAxis axis, float d, bool raw_input = false);
 
-	/// Gives the mouse back to the host (or takes it again): while released, pointer movement and buttons don't
-	/// reach the emulated devices and the host doesn't use relative mouse mode. CPU thread only.
+	/// Gives the mouse and keyboard back to the host (or takes them again): while released, pointer movement, buttons
+	/// and keys don't reach the emulated devices and the host doesn't use relative mouse mode. While captured, an
+	/// emulated keyboard gets all keys and hotkeys bound to the keyboard don't fire. CPU thread only.
 	void SetInputReleased(bool released);
+
+	/// Returns true if an emulated keyboard (USB or FireWire) gets the host keyboard.
+	bool HasEmulatedKeyboard();
 
 	/// Returns true while the mouse is released. Can call from any thread.
 	bool IsInputReleased();
