@@ -446,6 +446,8 @@ static void hid_pointer_sync(HIDState* hs)
 	}
 }
 
+static void hid_keyboard_process_keycode(HIDState* hs);
+
 static void hid_keyboard_event(HIDState* hs, InputEvent* evt)
 {
 	int scancodes[3];
@@ -453,11 +455,13 @@ static void hid_keyboard_event(HIDState* hs, InputEvent* evt)
 	const int count = qemu_input_key_value_to_scancode(&key->key,
 											 key->down,
 											 scancodes);
-	if (hs->n + count > QUEUE_LENGTH)
-	{
-		//trace_hid_kbd_queue_full();
-		return;
-	}
+
+	// The guest takes one entry per report. When it doesn't poll for a while (the emulation was paused or stalled),
+	// apply the oldest entries to the key state instead of dropping new ones: a dropped release left the key held
+	// down, and the guest repeated it. The guest may miss a short press, but the state matches the host keyboard.
+	while (hs->n + count > QUEUE_LENGTH)
+		hid_keyboard_process_keycode(hs);
+
 	for (int i = 0; i < count; i++)
 	{
 		const int slot = (hs->head + hs->n) & QUEUE_MASK;
