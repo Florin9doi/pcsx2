@@ -102,6 +102,7 @@ s32 DEV9init()
 	DEV9_LOG("DEV9: DEV9init");
 
 	memset(&dev9, 0, sizeof(dev9));
+	smap_phy_reset();
 	dev9.ata = new ATA();
 	DEV9_LOG("DEV9: DEV9init2");
 

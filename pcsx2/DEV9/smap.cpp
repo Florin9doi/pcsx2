@@ -117,6 +117,12 @@ u32 wswap(u32 d)
 	return (d >> 16) | (d << 16);
 }
 
+void smap_phy_reset()
+{
+	memset(dev9.phyregs, 0, sizeof(dev9.phyregs));
+	dev9.phyregs[SMAP_DsPHYTER_ANAR] = SMAP_PHY_ANAR_DEFAULT;
+}
+
 void tx_process()
 {
 	NetPacket pk;
@@ -270,7 +276,13 @@ void emac3_write(u32 addr)
 		case SMAP_R_EMAC3_MODE0_L:
 			//DevCon.WriteLn("DEV9: SMAP: SMAP_R_EMAC3_MODE0 write %x", value);
 			if (value & SMAP_E3_SOFT_RESET)
+			{
 				dev9Ru32(SMAP_R_EMAC3_TxMODE0_L) = 0;
+				// TXDNV only stays asserted while a transmit request is pending, and the reset cancels it.
+				// dev9.irx leaves it set after its adapter test frame, and drivers which never clear it
+				// (BB Navigator's SMAP driver) take it for an error. Needs testing on hardware.
+				dev9.irqcause &= ~SMAP_INTR_TXDNV;
+			}
 			value = (value & (~SMAP_E3_SOFT_RESET)) | SMAP_E3_TXMAC_IDLE | SMAP_E3_RXMAC_IDLE;
 			dev9Ru16(SMAP_R_EMAC3_STA_CTRL_H) |= SMAP_E3_PHY_OP_COMP;
 			break;
@@ -303,6 +315,23 @@ void emac3_write(u32 addr)
 							if (has_link)
 								val |= SMAP_PHY_STS_LINK | SMAP_PHY_STS_100M | SMAP_PHY_STS_FDX | SMAP_PHY_STS_ANCP;
 							break;
+						case SMAP_DsPHYTER_PHYIDR1:
+							val = SMAP_PHY_IDR1_VAL;
+							break;
+						case SMAP_DsPHYTER_PHYIDR2:
+							val = SMAP_PHY_IDR2_VAL;
+							break;
+						case SMAP_DsPHYTER_ANLPAR:
+							// The link partner offers 10/100 Mbit/s at half and full duplex (and acknowledges),
+							// so the common mode is 100 Mbit/s full duplex, as PHYSTS says. BB Navigator's
+							// Linux driver picks the mode from ANAR & ANLPAR and left the MAC off with 0.
+							if (has_link)
+								val = SMAP_PHY_ANLPAR_LINK_PARTNER;
+							break;
+						case SMAP_DsPHYTER_ANER:
+							if (has_link)
+								val |= 1; // Link partner can auto-negotiate
+							break;
 					}
 					//DevCon.WriteLn("DEV9: phy_read %d: %x", reg, val);
 					value = (value & 0xFFFF) | (val << 16);
@@ -317,6 +346,7 @@ void emac3_write(u32 addr)
 						if (val & SMAP_PHY_BMCR_RST)
 						{
 							ad_reset();
+							smap_phy_reset();
 						}
 						val &= ~SMAP_PHY_BMCR_RST;
 						val |= 0x1;
@@ -577,6 +607,8 @@ void smap_write8(u32 addr, u8 value)
 				dev9.txbdi = 0;
 				dev9.txfifo_rd_ptr = 0;
 				dev9Ru8(SMAP_R_TXFIFO_FRAME_CNT) = 0; //this actualy needs to be atomic (lock mov ...)
+				// The next driver may not count frames (dev9.irx does for its test frame, BB Navigator's driver doesn't).
+				dev9.tx_frame_inc_used = false;
 				dev9Ru32(SMAP_R_TXFIFO_WR_PTR) = 0;
 				dev9Ru32(SMAP_R_TXFIFO_SIZE) = 16384;
 			}

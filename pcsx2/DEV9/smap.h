@@ -15,6 +15,7 @@ void smap_write32(u32 addr, u32 value);
 void smap_readDMA8Mem(u32* pMem, int size);
 void smap_writeDMA8Mem(u32* pMem, int size);
 void smap_async(u32 cycles);
+void smap_phy_reset();
 
 #include <mutex>
 // Held by the network thread while it puts a received frame into the RX FIFO.

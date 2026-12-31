@@ -526,6 +526,8 @@ typedef struct _smap_bd {
 #define	  SMAP_PHY_IDR2_REV_MSK	0x000F
 
 #define	SMAP_DsPHYTER_ANAR		0x04
+#define	  SMAP_PHY_ANAR_DEFAULT	0x01E1		/* 100FDX, 100HDX, 10FDX, 10HDX, IEEE 802.3 */
+#define	  SMAP_PHY_ANLPAR_LINK_PARTNER	0x41E1	/* the same, acknowledged */
 #define	SMAP_DsPHYTER_ANLPAR		0x05
 #define	SMAP_DsPHYTER_ANLPARNP		0x05
 #define	SMAP_DsPHYTER_ANER		0x06
