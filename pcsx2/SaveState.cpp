@@ -14,6 +14,7 @@
 #include "EEMemoryTiming.h"
 #include "FireWire/FireWire.h"
 #include "CDVD/Mecha/MechaLLE.h"
+#include "SIO/Memcard/PocketStation.h"
 #include "DEV9/DEV9.h"
 #include "GS.h"
 #include "GS/GS.h"
@@ -660,6 +661,24 @@ public:
 	bool IsRequired() const override { return false; }
 };
 
+// Optional: older states have no entry, the PocketStations keep running as they are then.
+class SavestateEntry_PocketStation final : public BaseSavestateEntry
+{
+public:
+	~SavestateEntry_PocketStation() override = default;
+
+	const char* GetFilename() const override { return "PocketStation.bin"; }
+	bool FreezeIn(zip_file_t* zf) const override
+	{
+		return !zf || SysState_ComponentFreezeInNew(zf, "PocketStation", &PocketStation::DoState);
+	}
+	bool FreezeOut(SaveStateBase& writer) const override
+	{
+		return SysState_ComponentFreezeOutNew(writer, "PocketStation", 64 * 1024, &PocketStation::DoState);
+	}
+	bool IsRequired() const override { return false; }
+};
+
 class SavestateEntry_MechaCon final : public BaseSavestateEntry
 {
 public:
@@ -746,6 +765,7 @@ static const std::unique_ptr<BaseSavestateEntry> SavestateEntries[] = {
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_USB),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_FireWire),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_MechaCon),
+	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_PocketStation),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_DEV9),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_PAD),
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_GS),

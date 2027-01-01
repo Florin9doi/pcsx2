@@ -21,7 +21,8 @@ class QStackedWidget;
 // Page of the controller settings for a memory card slot of the console, or for a slot of a multitap in it. Uses the
 // keys of the Memory Cards settings page (SlotN_Filename, SlotN_Enable, ...), the Game Studio keys (GameStudioMode,
 // GameStudioFile, only set here), and SlotN_Device, SlotN_Multitap and MultitapN_SlotM_Device (see McdSlots).
-// Always edits the global settings, not an input profile.
+// Always edits the global settings, not an input profile. A PocketStation also gets its bindings here, in the section
+// PocketStation::GetConfigSection() of the slot.
 class MemoryCardDeviceWidget final : public QWidget
 {
 	Q_OBJECT
@@ -59,6 +60,7 @@ private:
 	void pickCardFile();
 	void refreshCards();
 	void updateCardWarning();
+	QWidget* createPocketStationBindings(QWidget* parent);
 
 	u32 getAccepts() const;
 	std::string cardKey(const char* name) const;
@@ -75,6 +77,7 @@ private:
 	QListWidget* m_card_list = nullptr;
 	QLabel* m_card_warning = nullptr;
 	QPushButton* m_create_button = nullptr;
+	QWidget* m_pocketstation_bindings = nullptr;
 	QLabel* m_multitap_label = nullptr;
 	QLineEdit* m_cartridge_file = nullptr;
 	QLabel* m_cartridge_label = nullptr;

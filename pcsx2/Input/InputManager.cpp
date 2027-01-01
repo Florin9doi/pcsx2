@@ -5,6 +5,7 @@
 #include "FireWire/FireWire.h"
 #include "Input/InputManager.h"
 #include "Input/InputSource.h"
+#include "SIO/Memcard/PocketStation.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Sio.h"
 #include "USB/USB.h"
@@ -120,6 +121,7 @@ namespace InputManager
 	static void AddPadBindings(SettingsInterface& si, u32 pad, bool is_profile, SettingsInterface* nav_si);
 	static void AddUSBBindings(SettingsInterface& si, u32 port, bool is_profile);
 	static void AddFireWireBindings(SettingsInterface& si, bool is_profile);
+	static void AddPocketStationBindings(SettingsInterface& si);
 	static void UpdateContinuedVibration();
 	static void GenerateRelativeMouseEvents();
 	static void ReleaseKeyboardDeviceKeys();
@@ -1659,6 +1661,27 @@ void InputManager::PauseVibration()
 	}
 }
 
+void InputManager::AddPocketStationBindings(SettingsInterface& si)
+{
+	PocketStation::ResetBindState();
+
+	for (u32 slot = 0; slot < PocketStation::NUM_SLOTS; slot++)
+	{
+		const std::string section = PocketStation::GetConfigSection(slot);
+		for (const InputBindingInfo& bi : PocketStation::GetBindings())
+		{
+			const std::vector<std::string> bindings(si.GetStringList(section.c_str(), bi.name));
+			if (bindings.empty())
+				continue;
+
+			AddBindings(bindings, InputButtonEventHandler{[slot, bind = bi.bind_index](s32 pressed) {
+				PocketStation::SetBindValue(slot, bind, (pressed > 0) ? 1.0f : 0.0f);
+			}},
+				bi.bind_type, si, section.c_str(), bi.name, false);
+		}
+	}
+}
+
 void InputManager::AddFireWireBindings(SettingsInterface& si, bool is_profile)
 {
 	FireWire::ResetDeviceBindState();
@@ -1831,6 +1854,8 @@ void InputManager::ReloadBindings(SettingsInterface& si, SettingsInterface& bind
 			AddUSBBindings(binding_si, port, is_binding_profile);
 	}
 	AddFireWireBindings(binding_si, is_binding_profile);
+	// The memory card slots are in the base settings, their PocketStation bindings too (profiles don't have them).
+	AddPocketStationBindings(si);
 
 	UpdateHostMouseMode();
 }

@@ -26,6 +26,7 @@
 #include "Patch.h"
 #include "PerformanceMetrics.h"
 #include "Recording/InputRecording.h"
+#include "SIO/Memcard/PocketStation.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
 #include "USB/USB.h"
@@ -43,6 +44,7 @@
 #include "imgui.h"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <span>
@@ -149,6 +151,7 @@ namespace ImGuiManager
 	static void DrawShaderCompileIndicator(float scale, float margin, float spacing);
 	static void DrawSettingsOverlay(float scale, float margin, float spacing);
 	static void DrawInputsOverlay(float scale, float margin, float spacing);
+	static void DrawPocketStationOverlay(float margin);
 	static void DrawInputRecordingOverlay(float& position_y, float scale, float margin, float spacing);
 	static void DrawVideoCaptureOverlay(float& position_y, float scale, float margin, float spacing);
 	static void DrawTextureReplacementsOverlay(float& position_y, float scale, float margin, float spacing);
@@ -1227,6 +1230,115 @@ __ri void ImGuiManager::DrawInputRecordingOverlay(float& position_y, float scale
 #undef DRAW_LINE
 }
 
+// The screens of up to four PocketStations, one above the other and centered vertically, in the black bar left of the
+// picture when it is wide enough, else over the left edge of the picture. Scaled by whole numbers only.
+__ri void ImGuiManager::DrawPocketStationOverlay(float margin)
+{
+	if (!GSConfig.OsdShowPocketStation || FullscreenUI::HasActiveWindow())
+		return;
+
+	const std::vector<PocketStation::ScreenInfo> screens = PocketStation::GetScreens();
+	if (screens.empty())
+		return;
+
+	// In LCD pixels: 32 pixels plus 1 unlit around them, a bezel of 2 on each side (the LED is in its corner), 3 between
+	// two screens.
+	static constexpr int BEZEL = 2;
+	static constexpr int PAD = 1; // unlit pixels around the 32x32 of the LCD
+	static constexpr int LCD = 32 + 2 * PAD;
+	static constexpr int BOX_W = LCD + 2 * BEZEL;
+	static constexpr int BOX_H = LCD + 2 * BEZEL;
+	static constexpr int GAP = 3;
+	const int count = static_cast<int>(screens.size());
+	const int units_high = count * BOX_H + (count - 1) * GAP;
+
+	const ImVec2& display_size = ImGui::GetIO().DisplaySize;
+	float draw_left, draw_top, draw_right, draw_bottom;
+	GSGetLastDrawRect(&draw_left, &draw_top, &draw_right, &draw_bottom);
+	if (draw_right <= draw_left)
+		draw_left = 0.0f;
+
+	const int by_height = static_cast<int>((display_size.y - 2.0f * margin) / static_cast<float>(units_high));
+	// In the bar left of the picture only a few host pixels have to stay free, the OSD margin would often cost a whole scale
+	// step there.
+	static constexpr float BAR_GAP = 2.0f;
+	const int by_bar = static_cast<int>((draw_left - 2.0f * BAR_GAP) / static_cast<float>(BOX_W));
+	int ps;
+	float x;
+	if (by_bar >= 1)
+	{
+		ps = std::max(1, std::min(by_bar, by_height));
+		x = std::floor((draw_left - static_cast<float>(BOX_W * ps)) * 0.5f);
+	}
+	else
+	{
+		// No bar: over the picture, at most about a sixth of the width.
+		const int by_width = static_cast<int>(display_size.x / 6.0f / static_cast<float>(BOX_W));
+		ps = std::max(1, std::min(by_width, by_height));
+		x = std::floor(margin);
+	}
+
+	const float fps = static_cast<float>(ps);
+	float y = std::floor((display_size.y - static_cast<float>(units_high * ps)) * 0.5f);
+
+	static constexpr u32 bezel_color = IM_COL32(0x2a, 0x2c, 0x32, 0xff);
+	static constexpr u32 undocked_color = IM_COL32(0xe0, 0xa0, 0x30, 0xff);
+	static constexpr u32 lcd_on_color = IM_COL32(0xb4, 0xc0, 0xa4, 0xff);
+	static constexpr u32 lcd_off_color = IM_COL32(0x78, 0x80, 0x70, 0xff);
+	static constexpr u32 pixel_color = IM_COL32(0x18, 0x1e, 0x18, 0xff);
+	static constexpr u32 led_color = IM_COL32(0xff, 0x40, 0x30, 0xff);
+	static constexpr u32 led_core_color = IM_COL32(0xff, 0xb0, 0x98, 0xff);
+
+	ImDrawList* dl = ImGui::GetBackgroundDrawList();
+	for (const PocketStation::ScreenInfo& si : screens)
+	{
+		const ImVec2 box_min(x, y);
+		const ImVec2 box_max(x + BOX_W * fps, y + BOX_H * fps);
+		dl->AddRectFilled(box_min, box_max, bezel_color, fps);
+		if (!si.docked)
+		{
+			// Out of the slot, in the hand.
+			dl->AddRect(box_min, box_max, undocked_color, fps, std::max(1.0f, std::floor(fps * 0.5f)));
+		}
+
+		dl->AddRectFilled(ImVec2(x + BEZEL * fps, y + BEZEL * fps), ImVec2(x + (BEZEL + LCD) * fps, y + (BEZEL + LCD) * fps),
+			si.on ? lcd_on_color : lcd_off_color);
+		const float lx = x + (BEZEL + PAD) * fps;
+		const float ly = y + (BEZEL + PAD) * fps;
+		if (si.on)
+		{
+			for (int row = 0; row < 32; row++)
+			{
+				u32 bits = si.rows[row];
+				int col = 0;
+				while (bits)
+				{
+					// One rectangle per run of black pixels.
+					const int start = std::countr_zero(bits);
+					bits >>= start;
+					col += start;
+					const int len = std::countr_one(bits);
+					dl->AddRectFilled(ImVec2(lx + col * fps, ly + row * fps), ImVec2(lx + (col + len) * fps, ly + (row + 1) * fps),
+						pixel_color);
+					col += len;
+					bits = (len >= 32) ? 0 : (bits >> len);
+				}
+			}
+		}
+
+		// The LED in the corner of the bezel, with a lighter center so it stands out.
+		if (si.led)
+		{
+			const ImVec2 led_pos(box_max.x - fps, box_min.y + fps);
+			const float led_r = std::max(1.5f, fps * 0.8f);
+			dl->AddCircleFilled(led_pos, led_r, led_color);
+			dl->AddCircleFilled(led_pos, led_r * 0.5f, led_core_color);
+		}
+
+		y += (BOX_H + GAP) * fps;
+	}
+}
+
 __ri void ImGuiManager::DrawVideoCaptureOverlay(float& position_y, float scale, float margin, float spacing)
 {
 	if (!GSConfig.OsdShowVideoCapture ||
@@ -1788,6 +1900,7 @@ void ImGuiManager::RenderOverlays()
 	DrawSettingsOverlay(scale, margin, spacing);
 	DrawShaderCompileIndicator(scale, margin, spacing);
 	DrawInputsOverlay(scale, margin, spacing);
+	DrawPocketStationOverlay(margin);
 	if (SaveStateSelectorUI::s_open)
 		SaveStateSelectorUI::Draw();
 }

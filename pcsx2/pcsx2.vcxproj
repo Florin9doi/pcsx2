@@ -456,6 +456,7 @@
     <ClCompile Include="SIO\Memcard\MemoryCardProtocol.cpp" />
     <ClCompile Include="SIO\Memcard\MemoryCardSlots.cpp" />
     <ClCompile Include="SIO\Memcard\PocketStation.cpp" />
+    <ClCompile Include="SIO\Memcard\PocketStationDevice.cpp" />
     <ClCompile Include="SIO\Multitap\MultitapProtocol.cpp" />
     <ClCompile Include="SIO\Pad\PadBase.cpp" />
     <ClCompile Include="SIO\Pad\Pad.cpp" />
@@ -982,6 +983,7 @@
     <ClInclude Include="SIO\Memcard\MemoryCardProtocol.h" />
     <ClInclude Include="SIO\Memcard\MemoryCardSlots.h" />
     <ClInclude Include="SIO\Memcard\PocketStation.h" />
+    <ClInclude Include="SIO\Memcard\PocketStationDevice.h" />
     <ClInclude Include="SIO\Multitap\MultitapProtocol.h" />
     <ClInclude Include="SIO\Pad\PadBase.h" />
     <ClInclude Include="SIO\Pad\Pad.h" />

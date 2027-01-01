@@ -16,8 +16,8 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 
-// The files a console is made of: BIOS, DVD ROM, MechaCon firmware, key store and EEPROM, and the PSX's XFROM and
-// DVRP firmware. Global settings only, like the BIOS page. The rows for files named like the BIOS come from the
+// The files a console is made of: BIOS, DVD ROM, MechaCon firmware, key store and EEPROM, the PSX's XFROM and
+// DVRP firmware, and the BIOS of the PocketStation. Global settings only, like the BIOS page. The rows for files named like the BIOS come from the
 // table s_file_rows in the .cpp, which also says for which models they are used (ConsoleModels::ModelFlags).
 class FirmwareSettingsWidget : public SettingsWidget
 {
@@ -58,6 +58,7 @@ private:
 	void fillBiosCombo();
 	void fillFileCombos();
 	void fillMechaCombo();
+	void fillPocketStationCombo();
 	void setComboValue(QComboBox* combo, const std::string& value, const QString& unlisted_suffix = {});
 	void updateInfo();
 	void setSetting(const char* section, const char* key, const std::string& value);
@@ -78,5 +79,6 @@ private:
 	QComboBox* m_mecha_fw = nullptr;
 	QLabel* m_mecha_info = nullptr;
 	QLineEdit* m_eks = nullptr;
+	QComboBox* m_pocketstation_bios = nullptr;
 	std::vector<QComboBox*> m_rows; // one per entry of s_file_rows
 };

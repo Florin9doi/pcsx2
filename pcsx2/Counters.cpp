@@ -18,6 +18,7 @@
 #include "ps2/BiosTools.h"
 #include "ps2/HwInternal.h"
 #include "SIO/Sio.h"
+#include "SIO/Memcard/PocketStation.h"
 #include "SPU2/spu2.h"
 #include "Recording/InputRecording.h"
 #include "VMManager.h"
@@ -514,6 +515,8 @@ static __fi void VSyncStart(u64 sCycle)
 	AutoEject::CountDownTicks();
 	// Memcard IO detection - Uses a tick system to determine when memcards are no longer being written.
 	MemcardBusy::Decrement();
+	// PocketStations run on their own, also when they are out of the slot.
+	PocketStation::Vsync(1.0 / GetVerticalFrequency());
 
 	// The PSX BIOS waits for VBlank while SMODE1.SINT is set (tlb branch: "PSX stuff"). Needs proper testing.
 	if (!GSSMODE1reg.SINT || BiosIsPSX)

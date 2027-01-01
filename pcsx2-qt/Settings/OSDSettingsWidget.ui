@@ -345,7 +345,7 @@
           </property>
          </widget>
         </item>
-        <item row="7" column="2">
+        <item row="8" column="2">
          <widget class="QLabel" name="warningLabel">
           <property name="text">
            <string>Messages</string>
@@ -402,20 +402,27 @@
          </widget>
         </item>
         <item row="4" column="2">
+         <widget class="QCheckBox" name="showPocketStation">
+          <property name="text">
+           <string>Show PocketStation Screens</string>
+          </property>
+         </widget>
+        </item>
+        <item row="5" column="2">
          <widget class="QCheckBox" name="showVideoCapture">
           <property name="text">
            <string>Show Video Capture Status</string>
           </property>
          </widget>
         </item>
-        <item row="5" column="2">
+        <item row="6" column="2">
          <widget class="QCheckBox" name="showInputRec">
           <property name="text">
            <string>Show Input Recording Status</string>
           </property>
          </widget>
         </item>
-        <item row="6" column="2">
+        <item row="7" column="2">
          <widget class="QCheckBox" name="showTextureReplacements">
           <property name="text">
            <string>Show Texture Replacement Status</string>
@@ -436,7 +443,7 @@
           </property>
          </widget>
         </item>
-        <item row="8" column="2">
+        <item row="9" column="2">
          <widget class="QCheckBox" name="warnAboutUnsafeSettings">
           <property name="text">
            <string>Warn About Unsafe Settings</string>

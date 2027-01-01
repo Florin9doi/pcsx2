@@ -71,6 +71,7 @@ OSDSettingsWidget::OSDSettingsWidget(SettingsWindow* settings_dialog, QWidget* p
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.boldText, "EmuCore/GS", "OsdBoldText", true);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.showPatches, "EmuCore/GS", "OsdshowPatches", false);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.showInputs, "EmuCore/GS", "OsdShowInputs", false);
+	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.showPocketStation, "EmuCore/GS", "OsdShowPocketStation", true);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.showVideoCapture, "EmuCore/GS", "OsdShowVideoCapture", true);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.showInputRec, "EmuCore/GS", "OsdShowInputRec", true);
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.showTextureReplacements, "EmuCore/GS", "OsdShowTextureReplacements", false);
@@ -148,6 +149,9 @@ OSDSettingsWidget::OSDSettingsWidget(SettingsWindow* settings_dialog, QWidget* p
 	dialog()->registerWidgetHelp(m_ui.showPatches, tr("Show Patches"), tr("Unchecked"),
 		tr("Shows the amount of currently active patches/cheats in the bottom-right corner of the display."));
 
+	dialog()->registerWidgetHelp(m_ui.showPocketStation, tr("Show PocketStation Screens"), tr("Checked"),
+		tr("Shows the screens of up to four emulated PocketStations on the left side, outside of the picture when the window "
+		   "is wider than it. Needs the PocketStation BIOS (Firmware page)."));
 	dialog()->registerWidgetHelp(m_ui.showInputs, tr("Show Inputs"), tr("Unchecked"),
 		tr("Shows the current controller state of the system in the bottom-left corner of the display."));
 
@@ -288,6 +292,7 @@ void OSDSettingsWidget::setAllCheckboxes(bool checked)
 	// Keep these checked
 	m_ui.showStatusIndicators->setChecked(true);
 	m_ui.showVideoCapture->setChecked(true);
+	m_ui.showPocketStation->setChecked(true);
 	m_ui.showInputRec->setChecked(true);
 	m_ui.warnAboutUnsafeSettings->setChecked(true);
 }

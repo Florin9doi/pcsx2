@@ -3841,6 +3841,9 @@ void FullscreenUI::DrawOSDSettingsPage()
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_PF_GAMEPAD_ALT, "Show Inputs"),
 		FSUI_CSTR("Shows the current controller state of the system in the bottom-left corner of the display."), "EmuCore/GS",
 		"OsdShowInputs", false);
+	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_SQUARE, "Show PocketStation Screens"),
+		FSUI_CSTR("Shows the screens of the emulated PocketStations on the left side of the display."), "EmuCore/GS",
+		"OsdShowPocketStation", true);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_VIDEO, "Show Video Capture Status"),
 		FSUI_CSTR("Shows the status of the currently active video capture in the top-right corner of the display."), "EmuCore/GS",
 		"OsdShowVideoCapture", true);

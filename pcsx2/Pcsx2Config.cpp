@@ -788,6 +788,7 @@ Pcsx2Config::GSOptions::GSOptions()
 	OsdShowSettings = false;
 	OsdshowPatches = false;
 	OsdShowInputs = false;
+	OsdShowPocketStation = true;
 	OsdShowVideoCapture = true;
 	OsdShowInputRec = true;
 	OsdShowTextureReplacements = false;
@@ -1051,6 +1052,7 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(OsdShowSettings);
 	SettingsWrapBitBool(OsdshowPatches);
 	SettingsWrapBitBool(OsdShowInputs);
+	SettingsWrapBitBool(OsdShowPocketStation);
 	SettingsWrapBitBool(OsdShowFrameTimes);
 	SettingsWrapBitBool(OsdShowVersion);
 	SettingsWrapBitBool(OsdShowHardwareInfo);
@@ -1834,6 +1836,7 @@ Pcsx2Config::SecurityOptions::SecurityOptions()
 	DvdRomFile = "";
 	XFromFile = "";
 	DvrpFirmwareFile = "";
+	PocketStationBiosFile = "";
 	MgKeyStoreMode = SecurityKeyStoreMode::Retail;
 }
 
@@ -1870,6 +1873,7 @@ void Pcsx2Config::SecurityOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapEntry(DvdRomFile);
 	SettingsWrapEntry(XFromFile);
 	SettingsWrapEntry(DvrpFirmwareFile);
+	SettingsWrapEntry(PocketStationBiosFile);
 
 	SettingsWrapParsedEnum(MgKeyStoreMode, "MgKeyStoreMode", &ParseSecurityKeyStoreMode, &GetSecurityKeyStoreModeName);
 }
@@ -1883,7 +1887,7 @@ bool Pcsx2Config::SecurityOptions::operator==(const SecurityOptions& right) cons
 {
 	return OpEqu(MgChallengeIvFile) && OpEqu(MgCardKeyStoreFile) && OpEqu(MgEncryptedKeyStoreFile) && OpEqu(MgKeyStoreKeyFile) &&
 		OpEqu(ArcadeKelfOverrideKbitFile) && OpEqu(ArcadeKelfOverrideKcFile) && OpEqu(NvRamFile) && OpEqu(ILinkIdFile) && OpEqu(MechaconFirmwareFile) &&
-		OpEqu(DvdRomFile) && OpEqu(XFromFile) && OpEqu(DvrpFirmwareFile) && OpEqu(MgKeyStoreMode);
+		OpEqu(DvdRomFile) && OpEqu(XFromFile) && OpEqu(DvrpFirmwareFile) && OpEqu(PocketStationBiosFile) && OpEqu(MgKeyStoreMode);
 }
 
 Pcsx2Config::FilenameOptions::FilenameOptions()

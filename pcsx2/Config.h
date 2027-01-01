@@ -833,6 +833,7 @@ struct Pcsx2Config
 					OsdShowSettings : 1,
 					OsdshowPatches : 1,
 					OsdShowInputs : 1,
+					OsdShowPocketStation : 1,
 					OsdShowVideoCapture : 1,
 					OsdShowInputRec : 1,
 					OsdShowTextureReplacements : 1,
@@ -1450,6 +1451,7 @@ struct Pcsx2Config
 		std::string DvdRomFile; // ROM1
 		std::string XFromFile; // PSX only
 		std::string DvrpFirmwareFile; // PSX only
+		std::string PocketStationBiosFile; // empty = automatic (BIOS folder), BIOS_FILE_NONE = high level emulation
 
 		SecurityKeyStoreMode MgKeyStoreMode;
 

@@ -4,12 +4,14 @@
 #include "Settings/MemoryCardDeviceWidget.h"
 #include "Settings/ControllerSettingsWindow.h"
 #include "Settings/MemoryCardCreateDialog.h"
+#include "Settings/InputBindingWidget.h"
 
 #include "QtHost.h"
 #include "QtUtils.h"
 
 #include "pcsx2/Host.h"
 #include "pcsx2/SIO/Memcard/MemoryCardFile.h"
+#include "pcsx2/SIO/Memcard/PocketStation.h"
 
 #include "common/StringUtil.h"
 
@@ -19,6 +21,8 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QGridLayout>
+#include <QtWidgets/QGroupBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
@@ -120,6 +124,8 @@ MemoryCardDeviceWidget::MemoryCardDeviceWidget(QWidget* parent, ControllerSettin
 		buttons->addWidget(refresh);
 		buttons->addStretch(1);
 		page_layout->addLayout(buttons);
+		m_pocketstation_bindings = createPocketStationBindings(page);
+		page_layout->addWidget(m_pocketstation_bindings);
 		connect(m_card_list, &QListWidget::itemSelectionChanged, this, &MemoryCardDeviceWidget::onCardSelected);
 		connect(m_create_button, &QPushButton::clicked, this, &MemoryCardDeviceWidget::onCreateClicked);
 		connect(refresh, &QPushButton::clicked, this, &MemoryCardDeviceWidget::refreshCards);
@@ -348,6 +354,7 @@ void MemoryCardDeviceWidget::updatePage()
 	if (info.flags & McdSlots::DEV_CARD)
 	{
 		m_pages->setCurrentIndex(PAGE_CARD);
+		m_pocketstation_bindings->setVisible(m_device == Device::PocketStation);
 		refreshCards();
 	}
 	else if (info.flags & McdSlots::DEV_MULTITAP)
@@ -427,6 +434,62 @@ void MemoryCardDeviceWidget::pickCardFile()
 	}
 
 	Host::SetBaseStringSettingValue(CONFIG_SECTION, own_key.c_str(), name.c_str());
+}
+
+// The buttons where they are on the PocketStation: the directions on the left, the action button on the right, and the
+// eject button (takes it out of the slot to play in the hand, or puts it back) below it. Compact, so the list of cards
+// above keeps most of the height.
+QWidget* MemoryCardDeviceWidget::createPocketStationBindings(QWidget* parent)
+{
+	QGroupBox* box = new QGroupBox(tr("PocketStation Buttons"), parent);
+	box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+	QVBoxLayout* box_layout = new QVBoxLayout(box);
+	box_layout->setSpacing(4);
+	QGridLayout* grid = new QGridLayout();
+	grid->setVerticalSpacing(2);
+	grid->setHorizontalSpacing(8);
+	box_layout->addLayout(grid);
+
+	const std::string section = PocketStation::GetConfigSection(CombinedSlot(m_port, m_mtap_slot));
+	const auto add = [box, grid, &section](u32 bind, int row, int col) {
+		const InputBindingInfo& bi = PocketStation::GetBindings()[bind];
+		QWidget* cell = new QWidget(box);
+		QHBoxLayout* cell_layout = new QHBoxLayout(cell);
+		cell_layout->setContentsMargins(0, 0, 0, 0);
+		cell_layout->setSpacing(4);
+		QLabel* label = new QLabel(qApp->translate("PocketStation", bi.display_name), cell);
+		label->setMinimumWidth(label->fontMetrics().horizontalAdvance(QStringLiteral("Action")));
+		label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		InputBindingWidget* widget = new InputBindingWidget(cell);
+		widget->setMinimumWidth(130);
+		widget->initialize(nullptr, bi.bind_type, section, bi.name);
+		cell_layout->addWidget(label);
+		cell_layout->addWidget(widget, 1);
+		grid->addWidget(cell, row, col);
+	};
+
+	add(PocketStation::BIND_UP, 0, 1);
+	add(PocketStation::BIND_LEFT, 1, 0);
+	add(PocketStation::BIND_RIGHT, 1, 2);
+	add(PocketStation::BIND_DOWN, 2, 1);
+	add(PocketStation::BIND_ACTION, 1, 4);
+	add(PocketStation::BIND_EJECT, 2, 4);
+	grid->setColumnMinimumWidth(3, 20);
+	grid->setColumnStretch(5, 1);
+
+	QPushButton* clear = new QPushButton(QIcon::fromTheme(QStringLiteral("delete-bin-line")), tr("Clear Bindings"), box);
+	connect(clear, &QPushButton::clicked, box, [box]() {
+		for (InputBindingWidget* widget : box->findChildren<InputBindingWidget*>())
+			widget->clearBinding();
+	});
+	grid->addWidget(clear, 0, 4);
+
+	QLabel* note = new QLabel(tr("It starts in the slot. Eject takes it out to play in the hand (the console doesn't see it then), "
+								 "pressing it again puts it back. The screen is shown on the OSD, the BIOS is set on the Firmware page."),
+		box);
+	note->setWordWrap(true);
+	box_layout->addWidget(note);
+	return box;
 }
 
 void MemoryCardDeviceWidget::refreshCards()

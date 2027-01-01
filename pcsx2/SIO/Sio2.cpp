@@ -107,6 +107,7 @@ bool Sio2::Shutdown()
 {
 	GameStudio::Reset();
 	PocketStation::Reset();
+	PocketStation::Shutdown();
 	return true;
 }
 
@@ -373,6 +374,14 @@ void Sio2::Memcard()
 			g_Sio2FifoOut.push_back(0xff);
 		}
 
+		return;
+	}
+
+	// An emulated PocketStation answers everything itself, byte by byte, like on the console.
+	if (PocketStation::IsLLE(port, memcard_slot))
+	{
+		SetCmdStat(PocketStation::Transfer(port, memcard_slot, g_Sio2FifoIn, g_Sio2FifoOut) ? CmdStat::CONNECTED :
+																						   CmdStat::DISCONNECTED);
 		return;
 	}
 

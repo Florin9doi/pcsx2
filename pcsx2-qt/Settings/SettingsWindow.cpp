@@ -140,8 +140,8 @@ void SettingsWindow::setupUi(const GameList::Entry* game)
 			tr("<strong>BIOS Settings</strong><hr>Configure your BIOS here.<br><br>Mouse over an option for additional information, "
 			   "and Shift+Wheel to scroll this panel."));
 		addWidget(new FirmwareSettingsWidget(this, m_ui.settingsContainer), tr("Firmware"), QStringLiteral("file-settings-line"),
-			tr("<strong>Firmware Settings</strong><hr>The files of the console: BIOS, DVD ROM, MechaCon firmware and EEPROM, and the "
-			   "XFROM and DVRP firmware of the PSX.<br><br>Mouse over an option for additional information."));
+			tr("<strong>Firmware Settings</strong><hr>The files of the console: BIOS, DVD ROM, MechaCon firmware and EEPROM, the "
+			   "XFROM and DVRP firmware of the PSX, and the BIOS of the PocketStation.<br><br>Mouse over an option for additional information."));
 	}
 
 	// Common to both per-game and global settings.

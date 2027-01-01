@@ -10,6 +10,7 @@
 #include "pcsx2/Config.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/ps2/BiosTools.h"
+#include "pcsx2/SIO/Memcard/PocketStation.h"
 
 #include "common/FileSystem.h"
 #include "common/Path.h"
@@ -54,12 +55,14 @@ enum Group
 	GROUP_CONSOLE,
 	GROUP_MECHACON,
 	GROUP_DESR,
+	GROUP_POCKETSTATION,
 	GROUP_COUNT
 };
 static constexpr std::array<const char*, GROUP_COUNT> s_group_titles = {
 	QT_TRANSLATE_NOOP("FirmwareSettingsWidget", "Console"),
 	QT_TRANSLATE_NOOP("FirmwareSettingsWidget", "MechaCon"),
 	QT_TRANSLATE_NOOP("FirmwareSettingsWidget", "PSX (DESR)"),
+	QT_TRANSLATE_NOOP("FirmwareSettingsWidget", "PocketStation"),
 };
 
 // Files named like the BIOS. Setting ([Security] key): empty = automatic, BIOS_FILE_NONE, or a file.
@@ -168,6 +171,9 @@ FirmwareSettingsWidget::FirmwareSettingsWidget(SettingsWindow* settings_dialog, 
 	eks_layout->addWidget(eks_browse);
 	layouts[GROUP_MECHACON]->addRow(tr("Encrypted key store:"), eks_row);
 
+	m_pocketstation_bios = addFileRow(layouts[GROUP_POCKETSTATION], tr("BIOS:"), "PocketStationBiosFile",
+		tr("PocketStation BIOS (*.bin *.rom);;All Files (*)"));
+
 	m_rows.resize(std::size(s_file_rows));
 	for (int i = 0; i < GROUP_COUNT; i++)
 		addTableRows(layouts[i], i);
@@ -181,6 +187,10 @@ FirmwareSettingsWidget::FirmwareSettingsWidget(SettingsWindow* settings_dialog, 
 		tr("A dump of the MechaCon firmware runs the S-commands instead of the high level emulation. Only the Dragon (5.xx and 6.xx) "
 		   "can be emulated. Automatic picks the newest dump in the BIOS folder which belongs to the selected BIOS. The list shows those first, then "
 		   "the dumps of other models, which can be selected too."));
+	dialog()->registerWidgetHelp(m_pocketstation_bios, tr("PocketStation BIOS"), tr("Automatic"),
+		tr("The BIOS of the PocketStation (16 KB). With it the PocketStation in a memory card slot is emulated: its screen is "
+		   "shown on the OSD, it has its own buttons and can be taken out of the slot. Automatic uses the newest one in the "
+		   "BIOS folder, J110 before J061. Without a BIOS the console only gets answers to its PocketStation commands."));
 	dialog()->registerWidgetHelp(m_eks, tr("Encrypted Key Store"), tr("None"),
 		tr("The encrypted key store of the MechaCon (eks.bin, 1 KB), needed by the firmware. The same setting as in the "
 		   "MagicGate settings on the Advanced page."));
@@ -432,6 +442,30 @@ void FirmwareSettingsWidget::fillFileCombos()
 	}
 
 	fillMechaCombo();
+	fillPocketStationCombo();
+}
+
+void FirmwareSettingsWidget::fillPocketStationCombo()
+{
+	QSignalBlocker sb(m_pocketstation_bios);
+	m_pocketstation_bios->clear();
+
+	const std::string best = PocketStation::FindBios(m_bios_dir);
+	m_pocketstation_bios->addItem(best.empty() ? tr("Automatic (none found, high level emulation)") :
+	                                             tr("Automatic (%1)").arg(QtUtils::StringViewToQString(Path::GetFileName(best))),
+		QString());
+	m_pocketstation_bios->addItem(tr("None (high level emulation)"), QString::fromLatin1(BIOS_FILE_NONE));
+	for (const DirFile& f : m_dir_files)
+	{
+		std::string version;
+		if (f.size != PocketStation::BIOS_SIZE || !PocketStation::IsBiosFile(Path::Combine(m_bios_dir, f.name), &version))
+			continue;
+		m_pocketstation_bios->addItem(tr("%1 — %2").arg(QString::fromStdString(f.name)).arg(QString::fromStdString(version)),
+			QString::fromStdString(f.name));
+	}
+
+	setComboValue(m_pocketstation_bios, Host::GetBaseStringSettingValue("Security", "PocketStationBiosFile"),
+		tr(" (not in the BIOS folder)"));
 }
 
 void FirmwareSettingsWidget::fillMechaCombo()
