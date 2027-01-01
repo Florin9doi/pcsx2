@@ -4,6 +4,7 @@ PCSX2 Reliquary is an experimental fork of [PCSX2](https://github.com/PCSX2/pcsx
 
 <!-- TOC -->
 * [Feature overview](#feature-overview)
+* [Hardware and peripheral additions](#hardware-and-peripheral-additions)
 * [Getting started](#getting-started)
 * [Required dumps and device data](#required-dumps-and-device-data)
 * [BIOS and security configuration](#bios-and-security-configuration)
@@ -34,6 +35,23 @@ PCSX2 Reliquary is an experimental fork of [PCSX2](https://github.com/PCSX2/pcsx
 | Konami Python 2                       | `.py2` game entries, P2IO emulation, HDD security, dongles, e-amuse cards, and game-specific configuration                                           |
 | BTools ddrio.dll and minimaid support | Bring your own `ddrio.dll` or `mmmagic64.dll` for Python 2 DDR titles for real hardware IO support on boards like [Snek](https://icedragon.io/snek/) |
 | CHD-backed HDD and CF media           | Full CHD image support for HDD and CF card images                                                                                                    |
+
+## Hardware and peripheral additions
+
+| Addition                     | Description                                                                                                                       |
+|------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| i.LINK devices               | Configurable FireWire slots with an SBP2 hard disk and P2P Link, which connects PCSX2 instances for i.LINK multiplayer            |
+| i-mode adaptor               | SCPH-10180 phone adaptor with HTTP redirection and replacement servers in `tools/` for nine Japanese i-mode games                 |
+| PSX (DESR) consoles          | Hardware profile, XFROM flash, DVRP board emulation and HDD tools for the PSX BIOSes, which boot to the OSD menu                  |
+| MechaCon low-level emulation | Runs real Dragon and SPC970 firmware dumps, with a Firmware settings page, console model table and EEPROM editor                  |
+| Specialty controllers        | Light guns, Densha de GO! controllers, DVD remote, wheels, flight sticks, dance mats, pachi-slot, head tracker and motion sensors |
+| USB cameras and audio        | EyeToy, Sony CMR, CaptureEye and OV511+ cameras, Griffin iMic, Xtreme FM radio and Taito voice recognition controller             |
+| USB printers and modems      | Canon, Sony and Epson photo printers saving pages as PNG; modems that reach the internet or call another PCSX2 instance           |
+| USB hub and passthrough      | Four-port hub for either console port, and passthrough of real USB devices through libusb                                         |
+| Save and cartridge adapters  | X-Port and SharkPort link cable with a PC-side tool, and the Datel Game Studio GB cartridge adapter                               |
+| PocketStation                | Runs the PocketStation BIOS and programs on an ARM7 with LCD on the OSD; memory card slot and multitap settings                   |
+| PSP link                     | Link protocol between PCSX2 and PPSSPP for games that connect to a PSP over USB                                                   |
+| PS2 Linux                    | DEV9 network and HDD state in save states; PS2 Linux 1.0 installs and runs                                                        |
 
 ## Getting started
 
