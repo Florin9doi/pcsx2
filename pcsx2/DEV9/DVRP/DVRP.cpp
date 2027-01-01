@@ -6,6 +6,7 @@
 
 #include "DEV9/ATA/ATA.h"
 #include "DEV9/DEV9.h"
+#include "IopDma.h"
 #include "Config.h"
 #include "R3000A.h"
 #include "ps2/BiosTools.h"
@@ -30,6 +31,13 @@ namespace DVRP
 	static std::unique_ptr<Board> s_board;
 	static u32 s_last_iop_cycle = 0;
 	static u32 s_cycle_frac = 0;
+
+	// A DMA read of the IOP that waits for the firmware to supply the data (see Board::HostDmaReadBegin).
+	static u8* s_read_data = nullptr;
+	static u32 s_read_size = 0;
+	static u32 s_read_start = 0;
+	// Needs proper testing: how long the SPEED chip waits is not known. The drivers time out after 10 s or more.
+	static constexpr u32 READ_TIMEOUT_IOP_CYCLES = 36'864'000; // 1 s
 
 	static void HostIrq(void* opaque, bool asserted)
 	{
@@ -182,6 +190,8 @@ namespace DVRP
 
 	void Close()
 	{
+		s_read_data = nullptr;
+		s_read_size = 0;
 		s_board.reset();
 		s_beyond_image.clear();
 		s_beyond_warned = false;
@@ -205,6 +215,19 @@ namespace DVRP
 		if (cycles > 10'000'000)
 			cycles = 10'000'000;
 		s_board->Run(static_cast<s32>(cycles));
+
+		if (s_read_data)
+		{
+			const bool timeout = (psxRegs.cycle - s_read_start) >= READ_TIMEOUT_IOP_CYCLES;
+			if (s_board->HostDmaReadReady() || timeout)
+			{
+				if (timeout)
+					Console.Error("DVRP: the firmware didn't supply the %u bytes the IOP is reading.", s_read_size);
+				s_board->HostDmaReadEnd(s_read_data, s_read_size);
+				s_read_data = nullptr;
+				psxDMA8Interrupt();
+			}
+		}
 	}
 
 	bool OwnsDma(u16 dma_ctrl)
@@ -220,10 +243,19 @@ namespace DVRP
 		s_board->HostDmaWrite(data, size);
 	}
 
-	void DmaRead(u8* data, u32 size)
+	bool DmaRead(u8* data, u32 size)
 	{
 		Async();
-		s_board->HostDmaRead(data, size);
+		s_board->HostDmaReadBegin(size);
+		if (s_board->HostDmaReadReady())
+		{
+			s_board->HostDmaReadEnd(data, size);
+			return true;
+		}
+		s_read_data = data;
+		s_read_size = size;
+		s_read_start = psxRegs.cycle;
+		return false;
 	}
 
 	u32 Read(u32 addr, int width)

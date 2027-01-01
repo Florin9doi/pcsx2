@@ -1127,8 +1127,8 @@ void DEV9readDMA8Mem(u32* pMem, int size)
 
 	if (DVRP::OwnsDma(dev9.dma_ctrl))
 	{
-		DVRP::DmaRead(reinterpret_cast<u8*>(pMem), size);
-		psxDMA8Interrupt();
+		if (DVRP::DmaRead(reinterpret_cast<u8*>(pMem), size))
+			psxDMA8Interrupt();
 	}
 	else if (dev9.dma_ctrl & SPD_DMA_TO_SMAP)
 	{

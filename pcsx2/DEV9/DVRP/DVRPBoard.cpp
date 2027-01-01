@@ -489,6 +489,13 @@ namespace DVRP
 		m_io[addr] = value;
 	}
 
+	// Commands the OSD sends all the time: 5107 (dvrioctl2_get_sircs) reads the codes of the remote control every
+	// frame. They are logged when their arguments or reply change.
+	static bool IsPolledCommand(u16 cmd)
+	{
+		return cmd == 0x5107;
+	}
+
 	// I2C interface, master mode only. There are no devices behind it: every byte is acknowledged and reads give 0.
 	// The firmware of v1 sets the audio input with it (device 96h), without an acknowledge the command fails.
 	// Needs proper testing: the devices and what they answer are unknown.
@@ -521,7 +528,10 @@ namespace DVRP
 			ibsr &= ~(IBSR_BB | IBSR_TRX | IBSR_ADT | IBSR_RSC | IBSR_LRB);
 			ibcr &= ~IBCR_INT;
 			i2c.delay = 0;
-			DVRP_DEVLOG("DVRP: I2C{}:{} P", ch, i2c.log);
+			// One key per device (the address byte of the first start).
+			std::string note;
+			if (LogIfChanged(fmt::format("i2c{}{}", ch, i2c.log.substr(0, 6)), i2c.log, &note))
+				DVRP_DEVLOG("DVRP: I2C{}:{} P{}", ch, i2c.log, note);
 		}
 		else if ((old & IBCR_MSS) && (old & IBCR_INT) && !(value & IBCR_INT))
 		{
@@ -537,6 +547,20 @@ namespace DVRP
 			i2c.delay = I2C_BYTE_CYCLES;
 		}
 		UpdateInterrupts();
+	}
+
+	bool Board::LogIfChanged(const std::string& key, const std::string& text, std::string* note)
+	{
+		Repeated& r = m_log_last[key];
+		if (r.count > 0 && r.text == text)
+		{
+			r.count++;
+			return false;
+		}
+		*note = (r.count > 1) ? fmt::format(" (the previous one {} times)", r.count) : std::string();
+		r.text = text;
+		r.count = 1;
+		return true;
 	}
 
 	void Board::UartTx(u32 ch, u8 value)
@@ -784,9 +808,14 @@ namespace DVRP
 		m_host.sync &= ~2;
 	}
 
-	void Board::HostDmaRead(u8* data, u32 size)
+	void Board::HostDmaReadBegin(u32 size)
 	{
 		m_host.iop_wants = size;
+		RunDmac();
+	}
+
+	void Board::HostDmaReadEnd(u8* data, u32 size)
+	{
 		RunDmac();
 		m_host.iop_wants = 0;
 		std::deque<u8>& fifo = m_host.to_iop;
@@ -957,8 +986,11 @@ namespace DVRP
 				break;
 			}
 			case HOST_RET_CTRL:
-				// Bit 1: the IOP can take a reply, it has acknowledged the last one (needs proper testing).
-				v = (h.intr_stat & 0x1E) ? 0 : 0x0002;
+				// Bit 1: the IOP can take a reply: it has acknowledged the interrupt of the last one and read its words.
+				// pvrdrv acknowledges in the interrupt handler but reads the words later in the waiting thread, so
+				// with the interrupt bits alone a completion was queued behind the unread words of the ack, the ack
+				// took all of them and the completion found none ("Complete parameter error"). Needs proper testing.
+				v = ((h.intr_stat & 0x1E) || !h.ret.empty()) ? 0 : 0x0002;
 				break;
 			case HOST_STATUS:
 			case HOST_STATUS + 4:
@@ -1007,8 +1039,10 @@ namespace DVRP
 					std::string data;
 					for (const u16 r : h.ret)
 						data += fmt::format(" {:04x}", r);
-					DVRP_DEVLOG("DVRP: {} {:04x}:{}", (v16 & 4) ? "done" : (v16 & 2) ? "ack" : (v16 & 8) ? "DMA ack" : "DMA end",
-						h.cause, data);
+					std::string note;
+					if (!IsPolledCommand(h.cause) || LogIfChanged(fmt::format("ret{:04x}", h.cause), data, &note))
+						DVRP_DEVLOG("DVRP: {} {:04x}:{}{}", (v16 & 4) ? "done" : (v16 & 2) ? "ack" : (v16 & 8) ? "DMA ack" : "DMA end",
+							h.cause, data, note);
 				}
 				h.intr_stat |= v16;
 				UpdateHostIrq();
@@ -1028,7 +1062,8 @@ namespace DVRP
 			case HOST_STATUS + 4:
 			case HOST_STATUS + 8:
 			case HOST_STATUS + 12:
-				if (h.status[(off - HOST_STATUS) / 4] != v16)
+				// 0x230 bit 1 (ready for a command) is cleared and set again for every command, it isn't logged.
+				if ((h.status[(off - HOST_STATUS) / 4] ^ v16) & ((off == HOST_STATUS) ? ~2u : ~0u))
 					DVRP_LOG("DVRP: status {:x} = {:04x}", 0x230 + off - HOST_STATUS, v16);
 				h.status[(off - HOST_STATUS) / 4] = v16;
 				return true;
@@ -1169,7 +1204,9 @@ namespace DVRP
 				std::string args;
 				for (const u16 a : h.args)
 					args += fmt::format(" {:04x}", a);
-				DVRP_DEVLOG("DVRP: command {:04x}:{}", value, args);
+				std::string note;
+				if (!IsPolledCommand(value) || LogIfChanged(fmt::format("cmd{:04x}", value), args, &note))
+					DVRP_DEVLOG("DVRP: command {:04x}:{}{}", value, args, note);
 				h.cmd = value;
 				h.asic_stat |= 1;
 				UpdateAsicIrq();

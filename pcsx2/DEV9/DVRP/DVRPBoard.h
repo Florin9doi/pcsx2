@@ -75,7 +75,12 @@ namespace DVRP
 		// MB91301. The IOP sets bit 1 of 0x100 before a DMA and waits until it is clear again.
 		bool HostDmaActive() const { return (m_host.sync & 2) != 0; }
 		void HostDmaWrite(const u8* data, u32 size);
-		void HostDmaRead(u8* data, u32 size);
+		// A read by the IOP waits for the data, like the DMA of the SPEED chip waits for the DREQ of the DVRP: the
+		// firmware often starts its DMAC only after the IOP has started reading. Begin lets the DMAC channel to the
+		// IOP run, Ready tells when the FIFO holds the whole transfer, End copies it (zeros for anything missing).
+		void HostDmaReadBegin(u32 size);
+		bool HostDmaReadReady() const { return m_host.to_iop.size() >= m_host.iop_wants; }
+		void HostDmaReadEnd(u8* data, u32 size);
 
 		// The HDD, shared with the IOP.
 		Ata& GetAta() { return m_ata; }
@@ -187,5 +192,16 @@ namespace DVRP
 		// Unknown device accesses already reported, by address and direction.
 		std::map<u64, u32> m_unknown_seen;
 		u32 m_unknown_reports = 0;
+
+		// Polled accesses (the remote control codes every frame, status chips on the I2C bus) are logged when they
+		// change: the text of the last one per key and how many identical ones were not logged since.
+		struct Repeated
+		{
+			std::string text;
+			u32 count = 0;
+		};
+		std::map<std::string, Repeated> m_log_last;
+		// Returns false if text is the same as last time for key, else a note about the skipped repeats ("" if none).
+		bool LogIfChanged(const std::string& key, const std::string& text, std::string* note);
 	};
 } // namespace DVRP

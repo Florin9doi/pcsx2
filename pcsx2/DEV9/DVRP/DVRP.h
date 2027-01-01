@@ -23,7 +23,8 @@ namespace DVRP
 	// DEV9 DMA channel 8: true if the transfer goes to the DVRP (SPEED DMA_CTRL bit 4 or 5, or a DVRP DMA started).
 	bool OwnsDma(u16 dma_ctrl);
 	void DmaWrite(const u8* data, u32 size);
-	void DmaRead(u8* data, u32 size);
+	// Returns false if the read waits for the firmware: Async completes it later and raises the DMA interrupt.
+	bool DmaRead(u8* data, u32 size);
 
 	// Runs the board up to the current IOP cycle.
 	void Async();
